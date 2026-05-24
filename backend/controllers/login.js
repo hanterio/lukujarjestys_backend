@@ -12,11 +12,21 @@ const OLETUS_KOULU_ID = new mongoose.Types.ObjectId('69cc1858f37f1373e6e237ba')
 
 loginRouter.post('/', async (request, response) => {
   const { opettaja, password } = request.body
+  const tunnus = String(opettaja ?? '').trim()
+  if (!tunnus || password === null || password === undefined || String(password) === '') {
+    return response.status(401).json({
+      error: 'invalid username or password',
+    })
+  }
 
-  const user = await Opettaja.findOne({ opettaja, kouluId: OLETUS_KOULU_ID })
+  const esc = tunnus.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const user = await Opettaja.findOne({
+    opettaja: new RegExp(`^${esc}$`, 'i'),
+    kouluId: OLETUS_KOULU_ID,
+  })
   const passwordCorrect = user === null
     ? false
-    : await bcrypt.compare(password, user.passwordHash)
+    : await bcrypt.compare(String(password), user.passwordHash)
 
   if (!(user && passwordCorrect)) {
     return response.status(401).json({
