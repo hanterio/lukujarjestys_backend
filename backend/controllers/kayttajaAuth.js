@@ -147,7 +147,8 @@ router.post('/kirjaudu', async (req, res) => {
 const RESET_VOIMASSA_MS = 60 * 60 * 1000
 
 /**
- * Pyydä salasanan nollaus sähköpostiin (vain tileillä joilla on salasana).
+ * Pyydä salasanan nollaus sähköpostiin.
+ * Toimii myös tileille, joilla ei vielä ole salasanaa (esim. vain Microsoft-kirjautuminen).
  * Vastaus sama kaikille — ei paljasta onko sähköposti rekisteröity.
  */
 router.post('/unohtunut-salasana', async (req, res) => {
@@ -163,7 +164,7 @@ router.post('/unohtunut-salasana', async (req, res) => {
 
   try {
     const kayttaja = await Kayttaja.findOne({ email })
-    if (kayttaja && kayttaja.passwordHash) {
+    if (kayttaja) {
       const token = crypto.randomBytes(32).toString('hex')
       kayttaja.passwordResetToken = token
       kayttaja.passwordResetExpires = new Date(Date.now() + RESET_VOIMASSA_MS)
