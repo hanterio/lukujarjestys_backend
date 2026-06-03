@@ -8,6 +8,9 @@ const config = require('../utils/config')
 const logger = require('../utils/logger')
 const { generateUniqueTrialNimi } = require('../utils/kouluTrial')
 const { lahetaSalasananNollaus } = require('../utils/sendResetEmail')
+const middleware = require('../utils/middleware')
+const { normalizeOpetunnus, findOpetunnusConflict } = require('../utils/opetunnus')
+const { kouluObjectIdKayttajasta } = require('../utils/kouluRequest')
 
 const SALT_ROUNDS = 10
 
@@ -113,6 +116,7 @@ router.post('/rekisteroidy', async (req, res) => {
     rooli: kayttaja.rooli,
     kayttajaId: String(kayttaja._id),
     email: kayttaja.email,
+    opetunnus: kayttaja.opetunnus || undefined,
   })
 })
 
@@ -141,6 +145,70 @@ router.post('/kirjaudu', async (req, res) => {
     rooli: kayttaja.rooli,
     kayttajaId: String(kayttaja._id),
     email: kayttaja.email,
+    opetunnus: kayttaja.opetunnus || undefined,
+  })
+})
+
+router.get('/me', middleware.flexUserExtractor, async (req, res) => {
+  const u = req.user
+  if (!u?.rooli) {
+    return res.status(400).json({ error: 'Vain sähköposti-/Microsoft-tili' })
+  }
+  const kayttaja = await Kayttaja.findById(u._id).populate('koulu', 'nimi').lean()
+  if (!kayttaja) {
+    return res.status(404).json({ error: 'Käyttäjää ei löydy' })
+  }
+  res.json({
+    kayttajaId: String(kayttaja._id),
+    email: kayttaja.email,
+    nimi: kayttaja.nimi,
+    etunimi: kayttaja.etunimi,
+    sukunimi: kayttaja.sukunimi,
+    rooli: kayttaja.rooli,
+    opetunnus: kayttaja.opetunnus || null,
+    kouluId: kayttaja.koulu?._id ? String(kayttaja.koulu._id) : null,
+    kouluNimi: kayttaja.koulu?.nimi || null,
+  })
+})
+
+router.patch('/me', middleware.flexUserExtractor, async (req, res) => {
+  const u = req.user
+  if (!u?.rooli) {
+    return res.status(400).json({ error: 'Vain sähköposti-/Microsoft-tili' })
+  }
+  if (req.body?.opetunnus === undefined) {
+    return res.status(400).json({ error: 'opetunnus-kenttä vaaditaan' })
+  }
+
+  const parsed = normalizeOpetunnus(req.body.opetunnus)
+  if (!parsed.ok) {
+    return res.status(400).json({ error: parsed.error })
+  }
+
+  const kayttaja = await Kayttaja.findById(u._id)
+  if (!kayttaja) {
+    return res.status(404).json({ error: 'Käyttäjää ei löydy' })
+  }
+
+  const kid = kouluObjectIdKayttajasta(kayttaja) || kayttaja.koulu
+  if (parsed.value && kid) {
+    const conflict = await findOpetunnusConflict(Kayttaja, kid, parsed.value, kayttaja._id)
+    if (conflict) {
+      return res.status(400).json({
+        error: `Opetunnus on jo käytössä koulussasi (${conflict.nimi || conflict.email || 'toinen käyttäjä'})`,
+      })
+    }
+  }
+
+  kayttaja.opetunnus = parsed.value
+  await kayttaja.save()
+
+  res.json({
+    opetunnus: kayttaja.opetunnus || null,
+    kayttajaId: String(kayttaja._id),
+    email: kayttaja.email,
+    nimi: kayttaja.nimi,
+    rooli: kayttaja.rooli,
   })
 })
 
@@ -213,6 +281,7 @@ router.post('/nollaa-salasana', async (req, res) => {
     rooli: kayttaja.rooli,
     kayttajaId: String(kayttaja._id),
     email: kayttaja.email,
+    opetunnus: kayttaja.opetunnus || undefined,
   })
 })
 

@@ -12,6 +12,8 @@ const { kouluObjectIdKayttajasta } = require('../utils/kouluRequest')
 const { getAktiivinenLukuvuosiForKoulu } = require('../utils/resolveAktiivinenLukuvuosi')
 const { getEffectiveLukuvuosiForRequest } = require('../utils/effectiveLukuvuosi')
 const logger = require('../utils/logger')
+const { normalizeOpetunnus, findOpetunnusConflict } = require('../utils/opetunnus')
+const { suoritaKayttajaTuonti, lahetaKutsuKayttajalle } = require('../utils/tuontiKayttajat')
 const viikonpaivat = ['ma', 'ti', 'ke', 'to', 'pe']
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
@@ -283,14 +285,17 @@ kouluRouter.post('/liity-kokeilusta', middleware.requireKouluEiPoistettu, async 
   })
 })
 
-/** Koulun Kayttaja-käyttäjät (sähköposti-/Microsoft-tilit). school_admin tai superadmin valitulla koululla. */
+/** Koulun Kayttaja-käyttäjät. school_admin, superadmin (koulu valittu) tai vanha Opettaja-admin (oletuskoulu). */
 kouluRouter.get('/kayttajat', async (request, response) => {
   const u = request.user
-  if (!u?.rooli) {
-    return response.status(400).json({ error: 'Vain Kayttaja-tili' })
-  }
   let kid = request.kouluId
-  if (u.rooli === 'school_admin') {
+  if (!u?.rooli) {
+    if (u?.admin === true && kid) {
+      // Vanha POST /api/login — sama oletuskoulu kuin middleware
+    } else {
+      return response.status(403).json({ error: 'Ei oikeuksia' })
+    }
+  } else if (u.rooli === 'school_admin') {
     kid = kouluObjectIdKayttajasta(u)
   } else if (u.rooli !== 'superadmin') {
     return response.status(403).json({ error: 'Ei oikeuksia' })
@@ -302,7 +307,7 @@ kouluRouter.get('/kayttajat', async (request, response) => {
   }
 
   const rivit = await Kayttaja.find({ koulu: kid })
-    .select('email nimi rooli etunimi sukunimi luotu microsoftId')
+    .select('email nimi rooli etunimi sukunimi luotu microsoftId opetunnus passwordHash')
     .sort({ luotu: 1 })
     .lean()
 
@@ -313,6 +318,8 @@ kouluRouter.get('/kayttajat', async (request, response) => {
     etunimi: k.etunimi,
     sukunimi: k.sukunimi,
     rooli: k.rooli,
+    opetunnus: k.opetunnus || null,
+    hasPassword: Boolean(k.passwordHash),
     luotu: k.luotu,
     kirjautuminen: k.microsoftId ? 'Microsoft' : (k.email ? 'Sähköposti' : '—')
   }))
@@ -370,6 +377,160 @@ kouluRouter.patch(
     kohde.rooli = uusiRooli
     await kohde.save()
     return response.json({ rooli: kohde.rooli })
+  },
+)
+
+/** Aseta tai tyhjennä käyttäjän opetunnus (sama koulu). */
+kouluRouter.patch(
+  '/kayttajat/:kayttajaId/opetunnus',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const kid = request.kouluId
+    if (!kid) {
+      return response.status(400).json({
+        error: 'Koulu ei ole tiedossa. Superadmin: valitse koulu ylävalikosta.',
+      })
+    }
+    const rawId = request.params.kayttajaId
+    if (!rawId || !mongoose.Types.ObjectId.isValid(rawId)) {
+      return response.status(400).json({ error: 'Kelvollinen käyttäjätunniste vaaditaan' })
+    }
+
+    const parsed = normalizeOpetunnus(request.body?.opetunnus)
+    if (!parsed.ok) {
+      return response.status(400).json({ error: parsed.error })
+    }
+
+    const kohde = await Kayttaja.findById(rawId)
+    if (!kohde) {
+      return response.status(404).json({ error: 'Käyttäjää ei löydy' })
+    }
+    if (String(kohde.koulu) !== String(kid)) {
+      return response.status(403).json({ error: 'Käyttäjä ei kuulu valitulle koululle' })
+    }
+
+    if (parsed.value) {
+      const conflict = await findOpetunnusConflict(Kayttaja, kid, parsed.value, kohde._id)
+      if (conflict) {
+        return response.status(400).json({
+          error: `Opetunnus on jo käytössä (${conflict.nimi || conflict.email || 'toinen käyttäjä'})`,
+        })
+      }
+    }
+
+    kohde.opetunnus = parsed.value
+    await kohde.save()
+    return response.json({ opetunnus: kohde.opetunnus || null })
+  },
+)
+
+/**
+ * Joukkotuonti CSV:stä (email + opetunnus; etunimi/sukunimi valinnaisia).
+ * body: { csv: string, paivitaOlemassa?: boolean, lahetaKutsu?: boolean }
+ */
+/** Lähetä salasanan asetus -sähköposti yhdelle käyttäjälle (sama linkki kuin unohtunut salasana). */
+kouluRouter.post(
+  '/kayttajat/:kayttajaId/kutsu',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const kid = request.kouluId
+    if (!kid) {
+      return response.status(400).json({
+        error: 'Koulu ei ole tiedossa. Superadmin: valitse koulu ylävalikosta.',
+      })
+    }
+    const rawId = request.params.kayttajaId
+    if (!rawId || !mongoose.Types.ObjectId.isValid(rawId)) {
+      return response.status(400).json({ error: 'Kelvollinen käyttäjätunniste vaaditaan' })
+    }
+    const kohde = await Kayttaja.findById(rawId)
+    if (!kohde) {
+      return response.status(404).json({ error: 'Käyttäjää ei löydy' })
+    }
+    if (String(kohde.koulu) !== String(kid)) {
+      return response.status(403).json({ error: 'Käyttäjä ei kuulu valitulle koululle' })
+    }
+    if (!kohde.email) {
+      return response.status(400).json({ error: 'Käyttäjällä ei ole sähköpostia' })
+    }
+    const lahetetty = await lahetaKutsuKayttajalle(kohde)
+    if (!lahetetty) {
+      return response.status(503).json({
+        error: 'Sähköpostia ei voitu lähettää (tarkista RESEND-asetukset; linkki voi olla palvelimen lokissa)',
+      })
+    }
+    return response.json({ lahetetty: true, email: kohde.email })
+  },
+)
+
+/** Lähetä kutsu kaikille valitun koulun käyttäjille, joilla ei ole salasanaa. */
+kouluRouter.post(
+  '/kayttajat/kutsu-ilman-salasanaa',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const kid = request.kouluId
+    if (!kid) {
+      return response.status(400).json({
+        error: 'Koulu ei ole tiedossa. Superadmin: valitse koulu ylävalikosta.',
+      })
+    }
+    const kayttajat = await Kayttaja.find({
+      koulu: kid,
+      email: { $exists: true, $ne: '' },
+      $or: [{ passwordHash: { $exists: false } }, { passwordHash: null }],
+    })
+    let lahetetty = 0
+    let epaonnistui = 0
+    for (const k of kayttajat) {
+      const ok = await lahetaKutsuKayttajalle(k)
+      if (ok) lahetetty += 1
+      else epaonnistui += 1
+    }
+    return response.json({
+      yhteensa: kayttajat.length,
+      lahetetty,
+      epaonnistui,
+    })
+  },
+)
+
+kouluRouter.post(
+  '/kayttajat/tuonti',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const kid = request.kouluId
+    if (!kid) {
+      return response.status(400).json({
+        error: 'Koulu ei ole tiedossa. Superadmin: valitse koulu ylävalikosta.',
+      })
+    }
+    const csv = request.body?.csv
+    if (!csv || typeof csv !== 'string' || !csv.trim()) {
+      return response.status(400).json({ error: 'csv-kenttä vaaditaan (UTF-8, erotin ;)' })
+    }
+
+    const paivitaOlemassa = request.body?.paivitaOlemassa !== false
+    const lahetaKutsu = request.body?.lahetaKutsu === true
+
+    const result = await suoritaKayttajaTuonti({
+      csvText: csv,
+      kouluId: kid,
+      paivitaOlemassa,
+      lahetaKutsu,
+    })
+
+    if (!result.ok) {
+      return response.status(400).json({ error: result.error })
+    }
+
+    return response.json({
+      yhteenveto: result.yhteenveto,
+      rivit: result.rivit,
+    })
   },
 )
 
