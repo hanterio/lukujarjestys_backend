@@ -10,6 +10,7 @@ const { generateUniqueTrialNimi } = require('../utils/kouluTrial')
 const { lahetaSalasananNollaus } = require('../utils/sendResetEmail')
 const middleware = require('../utils/middleware')
 const { normalizeOpetunnus, findOpetunnusConflict } = require('../utils/opetunnus')
+const { findKayttajaOpetunnusKirjautuminen } = require('../utils/opetunnusKirjautuminen')
 const { kouluObjectIdKayttajasta } = require('../utils/kouluRequest')
 
 const SALT_ROUNDS = 10
@@ -121,21 +122,41 @@ router.post('/rekisteroidy', async (req, res) => {
 })
 
 router.post('/kirjaudu', async (req, res) => {
-  const email = (req.body.email || '').trim().toLowerCase()
+  const rawTunnus = String(req.body.email ?? req.body.tunnus ?? '').trim()
   const password = req.body.password
 
-  if (!email || !password) {
-    return res.status(400).json({ error: 'Sähköposti ja salasana vaaditaan' })
+  if (!rawTunnus || password === null || password === undefined || String(password) === '') {
+    return res.status(400).json({ error: 'Tunnus ja salasana vaaditaan' })
   }
 
-  const kayttaja = await Kayttaja.findOne({ email })
+  let kayttaja
+  if (rawTunnus.includes('@')) {
+    const email = rawTunnus.toLowerCase()
+    kayttaja = await Kayttaja.findOne({ email })
+  } else {
+    kayttaja = await findKayttajaOpetunnusKirjautuminen(rawTunnus)
+    if (!kayttaja) {
+      return res.status(401).json({
+        error: 'Väärä opetunnus tai salasana. Muilla kouluilla kirjaudutaan sähköpostilla.',
+      })
+    }
+  }
+
   if (!kayttaja || !kayttaja.passwordHash) {
-    return res.status(401).json({ error: 'Väärä sähköposti tai salasana' })
+    return res.status(401).json({
+      error: rawTunnus.includes('@')
+        ? 'Väärä sähköposti tai salasana'
+        : 'Väärä opetunnus tai salasana',
+    })
   }
 
   const ok = await bcrypt.compare(String(password), kayttaja.passwordHash)
   if (!ok) {
-    return res.status(401).json({ error: 'Väärä sähköposti tai salasana' })
+    return res.status(401).json({
+      error: rawTunnus.includes('@')
+        ? 'Väärä sähköposti tai salasana'
+        : 'Väärä opetunnus tai salasana',
+    })
   }
 
   const token = signKayttajaToken(kayttaja)
@@ -166,23 +187,27 @@ router.get('/me', middleware.flexUserExtractor, async (req, res) => {
     sukunimi: kayttaja.sukunimi,
     rooli: kayttaja.rooli,
     opetunnus: kayttaja.opetunnus || null,
+    hasPassword: Boolean(kayttaja.passwordHash),
+    onMicrosoft: Boolean(kayttaja.microsoftId),
     kouluId: kayttaja.koulu?._id ? String(kayttaja.koulu._id) : null,
     kouluNimi: kayttaja.koulu?.nimi || null,
   })
 })
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 router.patch('/me', middleware.flexUserExtractor, async (req, res) => {
   const u = req.user
   if (!u?.rooli) {
     return res.status(400).json({ error: 'Vain sähköposti-/Microsoft-tili' })
   }
-  if (req.body?.opetunnus === undefined) {
-    return res.status(400).json({ error: 'opetunnus-kenttä vaaditaan' })
-  }
 
-  const parsed = normalizeOpetunnus(req.body.opetunnus)
-  if (!parsed.ok) {
-    return res.status(400).json({ error: parsed.error })
+  const { nimi: rawNimi, email: rawEmail, opetunnus: rawOpetunnus } = req.body || {}
+  const muutaNimi = rawNimi !== undefined
+  const muutaEmail = rawEmail !== undefined
+  const muutaOpetunnus = rawOpetunnus !== undefined
+  if (!muutaNimi && !muutaEmail && !muutaOpetunnus) {
+    return res.status(400).json({ error: 'Anna vähintään yksi kenttä (nimi, email, opetunnus)' })
   }
 
   const kayttaja = await Kayttaja.findById(u._id)
@@ -190,26 +215,94 @@ router.patch('/me', middleware.flexUserExtractor, async (req, res) => {
     return res.status(404).json({ error: 'Käyttäjää ei löydy' })
   }
 
-  const kid = kouluObjectIdKayttajasta(kayttaja) || kayttaja.koulu
-  if (parsed.value && kid) {
-    const conflict = await findOpetunnusConflict(Kayttaja, kid, parsed.value, kayttaja._id)
-    if (conflict) {
-      return res.status(400).json({
-        error: `Opetunnus on jo käytössä koulussasi (${conflict.nimi || conflict.email || 'toinen käyttäjä'})`,
-      })
+  if (muutaNimi) {
+    const nimi = String(rawNimi || '').trim()
+    if (!nimi) {
+      return res.status(400).json({ error: 'Nimi ei voi olla tyhjä' })
     }
+    kayttaja.nimi = nimi
   }
 
-  kayttaja.opetunnus = parsed.value
+  if (muutaEmail) {
+    if (kayttaja.microsoftId) {
+      return res.status(400).json({
+        error: 'Microsoft-kirjautuneen sähköpostia ei voi muuttaa täällä',
+      })
+    }
+    const email = String(rawEmail || '').trim().toLowerCase()
+    if (!email || !EMAIL_RE.test(email)) {
+      return res.status(400).json({ error: 'Kelvollinen sähköposti vaaditaan' })
+    }
+    const existing = await Kayttaja.findOne({ email, _id: { $ne: kayttaja._id } })
+    if (existing) {
+      return res.status(400).json({ error: 'Sähköposti on jo toisen käyttäjän käytössä' })
+    }
+    kayttaja.email = email
+  }
+
+  if (muutaOpetunnus) {
+    const parsed = normalizeOpetunnus(rawOpetunnus)
+    if (!parsed.ok) {
+      return res.status(400).json({ error: parsed.error })
+    }
+    const kid = kouluObjectIdKayttajasta(kayttaja) || kayttaja.koulu
+    if (parsed.value && kid) {
+      const conflict = await findOpetunnusConflict(Kayttaja, kid, parsed.value, kayttaja._id)
+      if (conflict) {
+        return res.status(400).json({
+          error: `Opetunnus on jo käytössä koulussasi (${conflict.nimi || conflict.email || 'toinen käyttäjä'})`,
+        })
+      }
+    }
+    kayttaja.opetunnus = parsed.value
+  }
+
   await kayttaja.save()
 
   res.json({
-    opetunnus: kayttaja.opetunnus || null,
     kayttajaId: String(kayttaja._id),
     email: kayttaja.email,
     nimi: kayttaja.nimi,
     rooli: kayttaja.rooli,
+    opetunnus: kayttaja.opetunnus || null,
+    hasPassword: Boolean(kayttaja.passwordHash),
+    onMicrosoft: Boolean(kayttaja.microsoftId),
   })
+})
+
+/** Vaihda tai aseta salasana (kirjautuneena). */
+router.patch('/me/salasana', middleware.flexUserExtractor, async (req, res) => {
+  const u = req.user
+  if (!u?.rooli) {
+    return res.status(400).json({ error: 'Vain sähköposti-/Microsoft-tili' })
+  }
+  const nykyinen = req.body?.nykyinenSalasana
+  const uusi = req.body?.uusiSalasana
+  if (!uusi || String(uusi).length < 8) {
+    return res.status(400).json({ error: 'Uuden salasanan on oltava vähintään 8 merkkiä' })
+  }
+
+  const kayttaja = await Kayttaja.findById(u._id)
+  if (!kayttaja) {
+    return res.status(404).json({ error: 'Käyttäjää ei löydy' })
+  }
+
+  if (kayttaja.passwordHash) {
+    if (!nykyinen) {
+      return res.status(400).json({ error: 'Nykyinen salasana vaaditaan' })
+    }
+    const ok = await bcrypt.compare(String(nykyinen), kayttaja.passwordHash)
+    if (!ok) {
+      return res.status(401).json({ error: 'Nykyinen salasana on väärä' })
+    }
+  }
+
+  kayttaja.passwordHash = await bcrypt.hash(String(uusi), SALT_ROUNDS)
+  kayttaja.passwordResetToken = undefined
+  kayttaja.passwordResetExpires = undefined
+  await kayttaja.save()
+
+  res.json({ ok: true })
 })
 
 const RESET_VOIMASSA_MS = 60 * 60 * 1000

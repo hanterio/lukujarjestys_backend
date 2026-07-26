@@ -1,10 +1,12 @@
 const kurssitRouter = require('express').Router()
 const Kurssi = require('../models/kurssi')
 const Opettaja = require('../models/opettaja')
-const Koulu = require('../models/koulu')
 const { requireKouluHallinta, requireKouluEiPoistettu } = require('../utils/middleware')
 const { getKouluTila } = require('../utils/kouluRequest')
-const { getEffectiveLukuvuosiForRequest } = require('../utils/effectiveLukuvuosi')
+const {
+  getEffectiveLukuvuosiForRequest,
+  blockIfRyhmatMuokkausEiSallittu,
+} = require('../utils/effectiveLukuvuosi')
 const {
   KURRE_EXPORT_MAPPING_VERSION,
   UNSUPPORTED_EXPORT_ITEMS,
@@ -101,27 +103,6 @@ const emitKurssitPaivitetty = (request) => {
 let kurssiCache = null
 let kurssiCacheTime = 0
 
-const userVoiOhittaaKurssiLukituksen = (request) => {
-  const rooli = request.user?.rooli
-  return rooli === 'school_admin' || rooli === 'superadmin' || request.user?.admin === true
-}
-
-const blockIfKurssitMuokkausLukittu = async (request, response, next) => {
-  if (userVoiOhittaaKurssiLukituksen(request)) {
-    return next()
-  }
-  if (!request.kouluId) {
-    return next()
-  }
-  const koulu = await Koulu.findById(request.kouluId).select('kurssitMuokkausLukittu').lean()
-  if (koulu?.kurssitMuokkausLukittu) {
-    return response.status(403).json({
-      error: 'Kurssien muokkaus on lukittu tavallisilta käyttäjiltä.',
-    })
-  }
-  return next()
-}
-
 kurssitRouter.get('/', async (request, response, next) => {
   try {
     if (request.user?.rooli === 'teacher' && !request.kouluId) {
@@ -176,7 +157,7 @@ kurssitRouter.get('/', async (request, response, next) => {
   }
 })
 
-kurssitRouter.post('/tuonti', requireKouluHallinta, requireKouluEiPoistettu, async (request, response, next) => {
+kurssitRouter.post('/tuonti', requireKouluHallinta, requireKouluEiPoistettu, blockIfRyhmatMuokkausEiSallittu, async (request, response, next) => {
   try {
     if (!request.kouluId) {
       return response.status(400).json({
@@ -233,6 +214,7 @@ kurssitRouter.delete(
   '/koulu-kaikki',
   requireKouluHallinta,
   requireKouluEiPoistettu,
+  blockIfRyhmatMuokkausEiSallittu,
   async (request, response, next) => {
     try {
       if (!request.kouluId) {
@@ -257,7 +239,7 @@ kurssitRouter.delete(
   }
 )
 
-kurssitRouter.post('/kurre-vienti', requireKouluHallinta, requireKouluEiPoistettu, async (request, response, next) => {
+kurssitRouter.post('/kurre-vienti', requireKouluHallinta, requireKouluEiPoistettu, blockIfRyhmatMuokkausEiSallittu, async (request, response, next) => {
   try {
     if (!request.kouluId) {
       return response.status(400).json({
@@ -319,7 +301,7 @@ kurssitRouter.get('/:id', async (request, response, next) => {
   }
 })
 
-kurssitRouter.delete('/:id', requireKouluEiPoistettu, blockIfKurssitMuokkausLukittu, async (request, response, next) => {
+kurssitRouter.delete('/:id', requireKouluEiPoistettu, blockIfRyhmatMuokkausEiSallittu, async (request, response, next) => {
   await Kurssi.findByIdAndDelete(request.params.id)
   kurssiCache = null
 
@@ -328,7 +310,7 @@ kurssitRouter.delete('/:id', requireKouluEiPoistettu, blockIfKurssitMuokkausLuki
   response.status(204).end()
 })
 
-kurssitRouter.post('/', requireKouluEiPoistettu, blockIfKurssitMuokkausLukittu, async (request, response, next) => {
+kurssitRouter.post('/', requireKouluEiPoistettu, blockIfRyhmatMuokkausEiSallittu, async (request, response, next) => {
   const body = request.body
 
   if (!body.nimi) {
@@ -374,7 +356,7 @@ kurssitRouter.post('/', requireKouluEiPoistettu, blockIfKurssitMuokkausLukittu, 
 })
 
 
-kurssitRouter.put('/:id', requireKouluEiPoistettu, blockIfKurssitMuokkausLukittu, async (request, response, next) => {
+kurssitRouter.put('/:id', requireKouluEiPoistettu, blockIfRyhmatMuokkausEiSallittu, async (request, response, next) => {
   try {
     const body = request.body
 
@@ -428,7 +410,7 @@ kurssitRouter.put('/:id', requireKouluEiPoistettu, blockIfKurssitMuokkausLukittu
   }
 })
 
-kurssitRouter.patch('/:id', requireKouluHallinta, requireKouluEiPoistettu, async (request, response, next) => {
+kurssitRouter.patch('/:id', requireKouluHallinta, requireKouluEiPoistettu, blockIfRyhmatMuokkausEiSallittu, async (request, response, next) => {
   try {
     const body = request.body
     const kurssi = await Kurssi.findById(request.params.id)

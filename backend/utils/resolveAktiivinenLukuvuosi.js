@@ -24,6 +24,9 @@ async function getAktiivinenLukuvuosiForKoulu(kouluId) {
       doc.kouluId &&
       String(doc.kouluId) === String(kid)
     ) {
+      if (doc.status === 'ARCHIVED') {
+        await Lukuvuosi.findByIdAndUpdate(doc._id, { status: 'ACTIVE' })
+      }
       return Lukuvuosi.findById(doc._id)
     }
   }

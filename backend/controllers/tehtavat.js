@@ -3,7 +3,10 @@ const Tehtava = require('../models/tehtava')
 const logger = require('../utils/logger')
 const middleware = require('../utils/middleware')
 const mongoose = require('mongoose')
-const { getEffectiveLukuvuosiForRequest } = require('../utils/effectiveLukuvuosi')
+const {
+  getEffectiveLukuvuosiForRequest,
+  blockIfTehtavatMuokkausEiSallittu,
+} = require('../utils/effectiveLukuvuosi')
 
 const omaKouluId = '69cc1858f37f1373e6e237ba'
 
@@ -100,7 +103,7 @@ tehtavatRouter.get('/:_id', async (request, response, next) => {
   }
 )
 
-tehtavatRouter.delete('/:_id', middleware.requireKouluEiPoistettu, async (request, response, next) => {
+tehtavatRouter.delete('/:_id', middleware.requireKouluEiPoistettu, blockIfTehtavatMuokkausEiSallittu, async (request, response, next) => {
   try {
     const res = await resolveTehtavaForAccess(request)
     if (res.status) {
@@ -116,7 +119,7 @@ tehtavatRouter.delete('/:_id', middleware.requireKouluEiPoistettu, async (reques
   }
 })
 
-tehtavatRouter.post('/', middleware.requireKouluEiPoistettu, async (request, response, next) => {
+tehtavatRouter.post('/', middleware.requireKouluEiPoistettu, blockIfTehtavatMuokkausEiSallittu, async (request, response, next) => {
   try {
     const body = request.body
 
@@ -149,7 +152,7 @@ tehtavatRouter.post('/', middleware.requireKouluEiPoistettu, async (request, res
   }
 })
 
-tehtavatRouter.put('/:_id', middleware.requireKouluEiPoistettu, async (request, response, next) => {
+tehtavatRouter.put('/:_id', middleware.requireKouluEiPoistettu, blockIfTehtavatMuokkausEiSallittu, async (request, response, next) => {
   try {
     logger.info('PUT-pyyntö vastaanotettu ID:llä:', request.params._id)
     logger.info('Body data:', request.body)

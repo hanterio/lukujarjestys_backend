@@ -13,10 +13,48 @@ const { getAktiivinenLukuvuosiForKoulu } = require('../utils/resolveAktiivinenLu
 const { getEffectiveLukuvuosiForRequest } = require('../utils/effectiveLukuvuosi')
 const logger = require('../utils/logger')
 const { normalizeOpetunnus, findOpetunnusConflict } = require('../utils/opetunnus')
-const { suoritaKayttajaTuonti, lahetaKutsuKayttajalle } = require('../utils/tuontiKayttajat')
+const {
+  suoritaKayttajaTuonti,
+  lahetaKutsuKayttajalle,
+  luoKoulunKayttaja,
+} = require('../utils/tuontiKayttajat')
 const viikonpaivat = ['ma', 'ti', 'ke', 'to', 'pe']
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+async function lataaKayttajaKoulusta(request, response) {
+  const kid = request.kouluId
+  if (!kid) {
+    response.status(400).json({
+      error: 'Koulu ei ole tiedossa. Superadmin: valitse koulu ylävalikosta.',
+    })
+    return null
+  }
+  const rawId = request.params.kayttajaId
+  if (!rawId || !mongoose.Types.ObjectId.isValid(rawId)) {
+    response.status(400).json({ error: 'Kelvollinen käyttäjätunniste vaaditaan' })
+    return null
+  }
+  const kohde = await Kayttaja.findById(rawId)
+  if (!kohde) {
+    response.status(404).json({ error: 'Käyttäjää ei löydy' })
+    return null
+  }
+  if (String(kohde.koulu) !== String(kid)) {
+    response.status(403).json({ error: 'Käyttäjä ei kuulu valitulle koululle' })
+    return null
+  }
+  return { kohde, kid }
+}
+
+function onEstettySuperadmin(kohde, response) {
+  if (kohde.rooli === 'superadmin') {
+    response.status(403).json({ error: 'Superadmin-tiliä ei voi muokata tällä rajapinnalla' })
+    return true
+  }
+  return false
+}
 
 const normalizeAikatauluProfiili = (raw) => {
   const normAste = (asteRaw) => {
@@ -85,6 +123,7 @@ kouluRouter.get('/me', async (request, response) => {
 
   /** Vain jos esikatselu eroaa julkaistusta (sama id = ei erillistä kenttää). */
   let esikatseluLukuvuosi = null
+  let tarkasteluLukuvuosi = null
   const eff = await getEffectiveLukuvuosiForRequest(request)
   if (
     eff.esikatselu &&
@@ -98,6 +137,28 @@ kouluRouter.get('/me', async (request, response) => {
       status: eff.effective.status,
     }
   }
+  if (
+    eff.arkistoTarkastelu &&
+    eff.effective &&
+    aktiivinenLukuvuosi &&
+    eff.effective._id.toString() !== aktiivinenLukuvuosi._id.toString()
+  ) {
+    tarkasteluLukuvuosi = {
+      _id: eff.effective._id,
+      name: eff.effective.name,
+      status: eff.effective.status,
+    }
+  }
+
+  const onHallinta = u.rooli === 'school_admin' || u.rooli === 'superadmin'
+  const { lukuvuosiMuokkausSallittu } = require('../utils/effectiveLukuvuosi')
+  const lv = eff.effective
+  const lukuvuosiRyhmatMuokattavissa =
+    onHallinta || lukuvuosiMuokkausSallittu(lv, 'ryhmatMuokkausSallittu')
+  const lukuvuosiTehtavatMuokattavissa =
+    onHallinta || lukuvuosiMuokkausSallittu(lv, 'tehtavatMuokkausSallittu')
+  const lukuvuosiMuokattavissa =
+    lukuvuosiRyhmatMuokattavissa && lukuvuosiTehtavatMuokattavissa
 
   response.json({
     koulu: kouluData,
@@ -106,10 +167,18 @@ kouluRouter.get('/me', async (request, response) => {
     needsKouluAktivointi: u.rooli === 'school_admin' && k && k.tila === 'kokeilu',
     kouluPoistettu,
     kurssitMuokkausLukittu: !!k?.kurssitMuokkausLukittu,
+    /** Saako nykyinen käyttäjä muokata ryhmiä / tehtäviä tarkasteltavalla lukuvuodella. */
+    lukuvuosiRyhmatMuokattavissa,
+    lukuvuosiTehtavatMuokattavissa,
+    /** Molemmat sallittu (yhteensopivuus). */
+    lukuvuosiMuokattavissa,
     /** Koululle julkaistu lukuvuosi (opettajat näkevät tämän). */
     aktiivinenLukuvuosi,
     /** Kun hallinta käyttää esikatselua, eri kuin aktiivinenLukuvuosi. */
     esikatseluLukuvuosi,
+    /** Kun käyttäjä tarkastelee arkistovuotta (opettajat vain luku). */
+    tarkasteluLukuvuosi,
+    arkistoTarkastelu: Boolean(eff.arkistoTarkastelu),
   })
 })
 
@@ -168,6 +237,57 @@ kouluRouter.post('/aktivoi', middleware.requireKouluEiPoistettu, async (request,
     koulu: { _id: k._id, nimi: k.nimi, tila: k.tila }
   })
 })
+
+/**
+ * Luo tai korvaa koulun aktivointitunnus (6 merkkiä).
+ * body: { uudelleen?: boolean } — true korvaa olemassa olevan.
+ * Kokeilukoulu siirtyy aktiiviseksi (nimi säilyy).
+ */
+kouluRouter.post(
+  '/aktivointitunnus',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const kid = request.kouluId
+    if (!kid) {
+      return response.status(400).json({
+        error: 'Koulu ei ole tiedossa. Superadmin: valitse koulu ylävalikosta.',
+      })
+    }
+    const uudelleen = request.body?.uudelleen === true
+    const k = await Koulu.findById(kid)
+    if (!k) {
+      return response.status(404).json({ error: 'Koulua ei löytynyt' })
+    }
+    if (k.tila === 'poistettu') {
+      return response.status(400).json({ error: 'Poistettua koulua ei voi aktivoida' })
+    }
+    if (k.aktivointitunnus && !uudelleen) {
+      return response.status(400).json({
+        error:
+          'Koululla on jo aktivointitunnus. Käytä uudelleenluontia, jos haluat korvata vanhan tunnuksen.',
+      })
+    }
+
+    const aktivointitunnus = await generateUniqueAktivointitunnus()
+    k.aktivointitunnus = aktivointitunnus
+    if (k.tila === 'kokeilu') {
+      k.tila = 'aktiivinen'
+    }
+    await k.save()
+
+    return response.json({
+      aktivointitunnus,
+      tila: k.tila,
+      koulu: {
+        _id: k._id,
+        nimi: k.nimi,
+        tila: k.tila,
+        aktivointitunnus: k.aktivointitunnus,
+      },
+    })
+  },
+)
 
 kouluRouter.post('/liity', async (request, response) => {
   const u = request.user
@@ -285,17 +405,14 @@ kouluRouter.post('/liity-kokeilusta', middleware.requireKouluEiPoistettu, async 
   })
 })
 
-/** Koulun Kayttaja-käyttäjät. school_admin, superadmin (koulu valittu) tai vanha Opettaja-admin (oletuskoulu). */
+/** Koulun Kayttaja-käyttäjät. school_admin tai superadmin (koulu valittu). */
 kouluRouter.get('/kayttajat', async (request, response) => {
   const u = request.user
   let kid = request.kouluId
   if (!u?.rooli) {
-    if (u?.admin === true && kid) {
-      // Vanha POST /api/login — sama oletuskoulu kuin middleware
-    } else {
-      return response.status(403).json({ error: 'Ei oikeuksia' })
-    }
-  } else if (u.rooli === 'school_admin') {
+    return response.status(403).json({ error: 'Ei oikeuksia' })
+  }
+  if (u.rooli === 'school_admin') {
     kid = kouluObjectIdKayttajasta(u)
   } else if (u.rooli !== 'superadmin') {
     return response.status(403).json({ error: 'Ei oikeuksia' })
@@ -321,7 +438,8 @@ kouluRouter.get('/kayttajat', async (request, response) => {
     opetunnus: k.opetunnus || null,
     hasPassword: Boolean(k.passwordHash),
     luotu: k.luotu,
-    kirjautuminen: k.microsoftId ? 'Microsoft' : (k.email ? 'Sähköposti' : '—')
+    kirjautuminen: k.microsoftId ? 'Microsoft' : (k.email ? 'Sähköposti' : '—'),
+    onMicrosoft: Boolean(k.microsoftId),
   }))
 
   response.json(list)
@@ -422,6 +540,120 @@ kouluRouter.patch(
     kohde.opetunnus = parsed.value
     await kohde.save()
     return response.json({ opetunnus: kohde.opetunnus || null })
+  },
+)
+
+/** Päivitä käyttäjän nimi ja/tai sähköposti (sama koulu). */
+kouluRouter.patch(
+  '/kayttajat/:kayttajaId/profiili',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const loaded = await lataaKayttajaKoulusta(request, response)
+    if (!loaded) return
+    const { kohde } = loaded
+    if (onEstettySuperadmin(kohde, response)) return
+
+    const { nimi: rawNimi, email: rawEmail } = request.body || {}
+    const muutaNimi = rawNimi !== undefined
+    const muutaEmail = rawEmail !== undefined
+    if (!muutaNimi && !muutaEmail) {
+      return response.status(400).json({ error: 'Anna nimi ja/tai email' })
+    }
+
+    if (muutaNimi) {
+      const nimi = String(rawNimi || '').trim()
+      if (!nimi) {
+        return response.status(400).json({ error: 'Nimi ei voi olla tyhjä' })
+      }
+      kohde.nimi = nimi
+    }
+
+    if (muutaEmail) {
+      if (kohde.microsoftId) {
+        return response.status(400).json({
+          error: 'Microsoft-kirjautuneen sähköpostia ei voi muuttaa täällä',
+        })
+      }
+      const email = String(rawEmail || '').trim().toLowerCase()
+      if (!email || !EMAIL_RE.test(email)) {
+        return response.status(400).json({ error: 'Kelvollinen sähköposti vaaditaan' })
+      }
+      const existing = await Kayttaja.findOne({ email, _id: { $ne: kohde._id } })
+      if (existing) {
+        return response.status(400).json({ error: 'Sähköposti on jo toisen käyttäjän käytössä' })
+      }
+      kohde.email = email
+    }
+
+    await kohde.save()
+    return response.json({
+      nimi: kohde.nimi,
+      email: kohde.email,
+    })
+  },
+)
+
+/** Poista käyttäjä koulusta (Kayttaja-rivi). */
+kouluRouter.delete(
+  '/kayttajat/:kayttajaId',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const loaded = await lataaKayttajaKoulusta(request, response)
+    if (!loaded) return
+    const { kohde, kid } = loaded
+    if (onEstettySuperadmin(kohde, response)) return
+
+    if (request.user?.rooli && String(request.user._id) === String(kohde._id)) {
+      return response.status(400).json({ error: 'Et voi poistaa omaa tiliäsi' })
+    }
+
+    if (kohde.rooli === 'school_admin') {
+      const yllapitajia = await Kayttaja.countDocuments({
+        koulu: kid,
+        rooli: 'school_admin',
+      })
+      if (yllapitajia <= 1) {
+        return response.status(400).json({
+          error: 'Koululla pitää olla vähintään yksi ylläpitäjä',
+        })
+      }
+    }
+
+    await Kayttaja.findByIdAndDelete(kohde._id)
+    return response.status(204).end()
+  },
+)
+
+/** Luo yksi käyttäjä kouluun. body: { email, nimi?, opetunnus?, rooli?, lahetaKutsu? } */
+kouluRouter.post(
+  '/kayttajat',
+  middleware.requireKouluHallinta,
+  middleware.requireKouluEiPoistettu,
+  async (request, response) => {
+    const kid = request.kouluId
+    if (!kid) {
+      return response.status(400).json({
+        error: 'Koulu ei ole tiedossa. Superadmin: valitse koulu ylävalikosta.',
+      })
+    }
+    const { email, nimi, opetunnus, rooli, lahetaKutsu } = request.body || {}
+    const result = await luoKoulunKayttaja({
+      kouluId: kid,
+      email,
+      nimi,
+      opetunnus,
+      rooli: rooli || 'teacher',
+      lahetaKutsu: lahetaKutsu === true,
+    })
+    if (!result.ok) {
+      return response.status(400).json({ error: result.error })
+    }
+    return response.status(201).json({
+      ...result.kayttaja,
+      kutsuLahetetty: result.kutsuLahetetty,
+    })
   },
 )
 
@@ -563,12 +795,25 @@ kouluRouter.patch(
           error: 'Lukuvuosi ei kuulu valitulle koululle.',
         })
       }
+      const kouluEnnen = await Koulu.findById(kid).select('aktiivinenLukuvuosiId').lean()
+      const edellinenId = kouluEnnen?.aktiivinenLukuvuosiId
       await Koulu.findByIdAndUpdate(kid, { aktiivinenLukuvuosiId: lv._id })
+      await Lukuvuosi.findByIdAndUpdate(lv._id, { status: 'ACTIVE' })
+      if (edellinenId && String(edellinenId) !== String(lv._id)) {
+        // Edellinen oletusvuosi jää opettajille näkyväksi (ARCHIVED) mutta
+        // lukitaan vain luettavaksi, ettei viime vuotta vahingossa muokata.
+        await Lukuvuosi.findByIdAndUpdate(edellinenId, {
+          status: 'ARCHIVED',
+          muokkausSallittu: false,
+          ryhmatMuokkausSallittu: false,
+          tehtavatMuokkausSallittu: false,
+        })
+      }
       response.json({
         aktiivinenLukuvuosi: {
           _id: lv._id,
           name: lv.name,
-          status: lv.status,
+          status: 'ACTIVE',
         },
       })
     } catch (error) {

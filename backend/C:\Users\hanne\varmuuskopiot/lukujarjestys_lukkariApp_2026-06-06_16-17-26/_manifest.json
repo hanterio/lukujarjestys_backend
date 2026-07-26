@@ -1,0 +1,17 @@
+{
+  "exportedAt": "2026-06-06T13:17:26.520Z",
+  "database": "lukkariApp",
+  "mongodbUriHost": "fso2025.b68e4.mongodb.net",
+  "collections": {
+    "aineet": 33,
+    "kayttajas": 83,
+    "koulus": 5,
+    "kurssis": 1172,
+    "lukujarjestys": 267,
+    "lukuvuosis": 7,
+    "opettajas": 61,
+    "optimointiSaannot": 16,
+    "tehtavas": 67,
+    "tyomaarakommenttis": 1
+  }
+}

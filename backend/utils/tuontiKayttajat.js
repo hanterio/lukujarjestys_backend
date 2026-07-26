@@ -1,6 +1,9 @@
 const crypto = require('crypto')
 const Kayttaja = require('../models/kayttaja')
-const { parseKayttajaTuontiCsv } = require('./kayttajaTuontiCsv')
+const { parseKayttajaTuontiCsv, deriveNimiFromEmail } = require('./kayttajaTuontiCsv')
+const { normalizeOpetunnus } = require('./opetunnus')
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const { findOpetunnusConflict } = require('./opetunnus')
 const { lahetaSalasananNollaus } = require('./sendResetEmail')
 const logger = require('./logger')
@@ -188,4 +191,88 @@ async function lahetaKutsuKayttajalle(kayttaja) {
   }
 }
 
-module.exports = { suoritaKayttajaTuonti, lahetaKutsuKayttajalle, MAX_RIVIT }
+/**
+ * Luo yksi Kayttaja kouluun (sama validointi kuin CSV-tuonnissa uudelle riville).
+ * @returns {Promise<{ ok: true, kayttaja: object, kutsuLahetetty: boolean } | { ok: false, error: string }>}
+ */
+async function luoKoulunKayttaja({
+  kouluId,
+  email: rawEmail,
+  nimi: rawNimi,
+  opetunnus: rawOpetunnus,
+  rooli = 'teacher',
+  lahetaKutsu = false,
+}) {
+  const email = String(rawEmail || '').trim().toLowerCase()
+  if (!email || !EMAIL_RE.test(email)) {
+    return { ok: false, error: 'Kelvollinen sähköposti vaaditaan' }
+  }
+
+  if (rooli !== 'teacher' && rooli !== 'school_admin') {
+    return { ok: false, error: 'rooli on oltava teacher tai school_admin' }
+  }
+
+  let opetunnus
+  if (rawOpetunnus !== undefined && rawOpetunnus !== null && String(rawOpetunnus).trim() !== '') {
+    const parsed = normalizeOpetunnus(rawOpetunnus)
+    if (!parsed.ok) return { ok: false, error: parsed.error }
+    opetunnus = parsed.value
+  }
+
+  const olemassa = await Kayttaja.findOne({ email })
+  if (olemassa) {
+    if (String(olemassa.koulu) !== String(kouluId)) {
+      return { ok: false, error: 'Sähköposti on jo toisen koulun käyttäjällä' }
+    }
+    return { ok: false, error: 'Käyttäjä on jo tässä koulussa — muokkaa listasta tai käytä joukkotuontia' }
+  }
+
+  if (opetunnus) {
+    const conflict = await findOpetunnusConflict(Kayttaja, kouluId, opetunnus, null)
+    if (conflict) {
+      return {
+        ok: false,
+        error: `Opetunnus on jo käytössä (${conflict.nimi || conflict.email || 'toinen käyttäjä'})`,
+      }
+    }
+  }
+
+  const nimiTrim = String(rawNimi || '').trim()
+  const nimi = nimiTrim || deriveNimiFromEmail(email)
+
+  const kayttaja = await Kayttaja.create({
+    email,
+    nimi,
+    opetunnus: opetunnus || undefined,
+    rooli,
+    koulu: kouluId,
+  })
+
+  let kutsuLahetetty = false
+  if (lahetaKutsu) {
+    kutsuLahetetty = await lahetaKutsuKayttajalle(kayttaja)
+  }
+
+  return {
+    ok: true,
+    kayttaja: {
+      _id: kayttaja._id,
+      email: kayttaja.email,
+      nimi: kayttaja.nimi,
+      rooli: kayttaja.rooli,
+      opetunnus: kayttaja.opetunnus || null,
+      hasPassword: false,
+      luotu: kayttaja.luotu,
+      kirjautuminen: 'Sähköposti',
+      onMicrosoft: false,
+    },
+    kutsuLahetetty,
+  }
+}
+
+module.exports = {
+  suoritaKayttajaTuonti,
+  lahetaKutsuKayttajalle,
+  luoKoulunKayttaja,
+  MAX_RIVIT,
+}

@@ -7,7 +7,6 @@ const middleware = require('../utils/middleware')
 const ensureAdmin = (request, response, next) => {
   const u = request.user
   if (u?.rooli === 'superadmin' || u?.rooli === 'school_admin') return next()
-  if (u?.admin === true) return next()
   return response.status(403).json({ error: 'admin required' })
 }
 

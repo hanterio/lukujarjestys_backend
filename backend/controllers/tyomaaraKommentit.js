@@ -2,15 +2,17 @@ const tyomaaraKommentitRouter = require('express').Router()
 const mongoose = require('mongoose')
 const TyomaaraKommentti = require('../models/tyomaaraKommentti')
 const middleware = require('../utils/middleware')
-const { getEffectiveLukuvuosiForRequest } = require('../utils/effectiveLukuvuosi')
+const {
+  getEffectiveLukuvuosiForRequest,
+  blockIfTehtavatMuokkausEiSallittu,
+} = require('../utils/effectiveLukuvuosi')
 
 const idsEqual = (a, b) => Boolean(a && b && String(a) === String(b))
 
 function canManageKommentit (request) {
   return (
     request.user?.rooli === 'school_admin' ||
-    request.user?.rooli === 'superadmin' ||
-    request.user?.admin === true
+    request.user?.rooli === 'superadmin'
   )
 }
 
@@ -68,6 +70,7 @@ tyomaaraKommentitRouter.get('/',
 
 tyomaaraKommentitRouter.post('/',
   middleware.requireKouluEiPoistettu,
+  blockIfTehtavatMuokkausEiSallittu,
   async (request, response, next) => {
     try {
       if (!canManageKommentit(request)) {
@@ -111,6 +114,7 @@ tyomaaraKommentitRouter.post('/',
 
 tyomaaraKommentitRouter.delete('/:_id',
   middleware.requireKouluEiPoistettu,
+  blockIfTehtavatMuokkausEiSallittu,
   async (request, response, next) => {
     try {
       if (!canManageKommentit(request)) {
@@ -131,6 +135,7 @@ tyomaaraKommentitRouter.delete('/:_id',
 
 tyomaaraKommentitRouter.put('/:_id',
   middleware.requireKouluEiPoistettu,
+  blockIfTehtavatMuokkausEiSallittu,
   async (request, response, next) => {
     try {
       if (!canManageKommentit(request)) {

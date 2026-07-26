@@ -10,6 +10,24 @@ const lukuvuosiSchema = new mongoose.Schema({
     enum: ['ACTIVE', 'ARCHIVED'],
     required: true
   },
+  /**
+   * @deprecated Käytä ryhmatMuokkausSallittu ja tehtavatMuokkausSallittu.
+   * Säilytetty migraatiota ja vanhaa dataa varten.
+   */
+  muokkausSallittu: {
+    type: Boolean,
+    default: true,
+  },
+  /** Opettajat voivat lisätä/muokata opetunnuksia Ryhmät-välilehdellä. */
+  ryhmatMuokkausSallittu: {
+    type: Boolean,
+    default: true,
+  },
+  /** Opettajat voivat lisätä tehtäviä ja kommentteja Työmäärälaskurissa. */
+  tehtavatMuokkausSallittu: {
+    type: Boolean,
+    default: true,
+  },
   createdAt: {
     type: Date,
     default: Date.now

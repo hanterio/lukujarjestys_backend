@@ -1,7 +1,6 @@
 const logger = require('./logger')
 const jwt = require('jsonwebtoken')
 const mongoose = require('mongoose')
-const Opettaja = require('../models/opettaja')
 const Kayttaja = require('../models/kayttaja')
 
 
@@ -73,67 +72,17 @@ const flexUserExtractor = async (request, response, next) => {
       return next()
     }
 
-    // Vanha JWT (Opettaja-malli, login POST /api/login) — sama oletuskoulu kuin login.js OLETUS_KOULU_ID
-    if (decodedToken.id) {
-      const user = await Opettaja.findById(decodedToken.id)
-      if (!user) {
-        return response.status(401).json({ error: 'user not found' })
-      }
-      request.user = user
-      request.kouluId = new mongoose.Types.ObjectId('69cc1858f37f1373e6e237ba')
-      return next()
-    }
-
     return response.status(401).json({ error: 'token invalid' })
 
   } catch (error) {
     return response.status(401).json({ error: 'token invalid' })
   }
 }
-const userExtractor = async (request, response, next) => {
-  const authorization = request.get('authorization')
 
-  if (!authorization || !authorization.startsWith('Bearer ')) {
-    return response.status(401).json({ error: 'token missing' })
-  }
-
-  const token = authorization.replace('Bearer ', '')
-
-  try {
-    const decodedToken = jwt.verify(token, process.env.SECRET)
-
-    if (!decodedToken.id) {
-      return response.status(401).json({ error: 'token invalid' })
-    }
-
-    const user = await Opettaja.findById(decodedToken.id)
-
-    if (!user) {
-      return response.status(401).json({ error: 'user not found' })
-    }
-
-    request.user = user
-    next()
-
-  } catch (error) {
-    return response.status(401).json({ error: 'token invalid' })
-  }
-}
-const adminOnly = (request, response, next) => {
-  if (!request.user || !request.user.admin) {
-    return response.status(403).json({ error: 'admin required' })
-  }
-
-  next()
-}
-
-/** Lukuvuoden luonti / tuonti: Microsoft-Kayttaja (school_admin, superadmin) tai vanha Opettaja-admin. */
+/** Lukuvuoden luonti / tuonti: school_admin tai superadmin. */
 const requireKouluHallinta = (request, response, next) => {
   const r = request.user?.rooli
   if (r === 'superadmin' || r === 'school_admin') {
-    return next()
-  }
-  if (request.user?.admin === true) {
     return next()
   }
   return response.status(403).json({ error: 'vain koulun hallinto' })
@@ -160,8 +109,6 @@ module.exports = {
   requestLogger,
   unknownEndpoint,
   errorHandler,
-  userExtractor,
-  adminOnly,
   flexUserExtractor,
   requireKouluHallinta,
   requireKouluEiPoistettu
