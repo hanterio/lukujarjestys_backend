@@ -1,6 +1,5 @@
 const kurssitRouter = require('express').Router()
 const Kurssi = require('../models/kurssi')
-const Opettaja = require('../models/opettaja')
 const { requireKouluHallinta, requireKouluEiPoistettu } = require('../utils/middleware')
 const { getKouluTila } = require('../utils/kouluRequest')
 const {
@@ -10,6 +9,7 @@ const {
 const {
   KURRE_EXPORT_MAPPING_VERSION,
   UNSUPPORTED_EXPORT_ITEMS,
+  opettajatFromKurssit,
   validateExportData,
   buildKurreCsv,
 } = require('../utils/kurreExport')
@@ -255,12 +255,13 @@ kurssitRouter.post('/kurre-vienti', requireKouluHallinta, requireKouluEiPoistett
     if (!aktiivinenVuosi) {
       return response.status(500).json({ error: 'Ei aktiivista lukuvuotta' })
     }
-    const [kurssit, opettajat] = await Promise.all([
-      Kurssi.find({ kouluId: request.kouluId, lukuvuosiId: aktiivinenVuosi._id })
-        .populate({ path: 'aineId', strictPopulate: false })
-        .lean(),
-      Opettaja.find({ kouluId: request.kouluId }).lean(),
-    ])
+    const kurssit = await Kurssi.find({
+      kouluId: request.kouluId,
+      lukuvuosiId: aktiivinenVuosi._id,
+    })
+      .populate({ path: 'aineId', strictPopulate: false })
+      .lean()
+    const opettajat = opettajatFromKurssit(kurssit)
 
     const validointi = validateExportData(kurssit, opettajat)
     const csv = buildKurreCsv({ kurssit, opettajat, include })

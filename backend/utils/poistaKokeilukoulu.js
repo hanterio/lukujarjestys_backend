@@ -4,7 +4,6 @@ const Kayttaja = require('../models/kayttaja')
 const Kurssi = require('../models/kurssi')
 const Tehtava = require('../models/tehtava')
 const Lukujarjestys = require('../models/lukujarjestys')
-const Opettaja = require('../models/opettaja')
 
 /**
  * Poistaa kokeilukoulun ja kaikki siihen viittaavat rivit.
@@ -37,7 +36,6 @@ async function poistaKokeilukouluJaData (kouluId) {
     Kurssi.deleteMany({ kouluId: id }),
     Tehtava.deleteMany({ kouluId: id }),
     Lukujarjestys.deleteMany({ kouluId: id }),
-    Opettaja.deleteMany({ kouluId: id })
   ])
 
   await Koulu.deleteOne({ _id: id })

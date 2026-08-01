@@ -1,6 +1,6 @@
 /**
  * Estää API-testien ajon tuotantotietokantaa vasten.
- * kurssi_api.test.js tekee Kurssi.deleteMany({}) ja Opettaja.deleteMany({}) — ilman tätä
+ * kurssi_api.test.js tekee Kurssi.deleteMany({}) — ilman tätä
  * koko tietokanta tyhjenee, jos NODE_ENV ei ole "test".
  */
 require('dotenv').config()

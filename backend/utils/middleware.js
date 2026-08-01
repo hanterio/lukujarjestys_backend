@@ -36,7 +36,7 @@ const errorHandler = (error, request, response, next) => {
         error: 'Saman niminen lukuvuosi on jo olemassa tälle koululle.',
       })
     }
-    return response.status(400).json({ error: 'expected `opettaja` to be unique' })
+    return response.status(400).json({ error: 'duplicate key error' })
   }
 
   next(error)

@@ -21,12 +21,12 @@ async function lahetaSalasananNollaus (email, resetToken) {
     await resend.emails.send({
       from,
       to: email,
-      subject: 'Salasanan nollaus – Lukujärjestys',
+      subject: 'Salasanan vaihto - Skolapp',
       html: `
         <p>Hei,</p>
-        <p>Pyysit salasanan nollauksen. Avaa linkki tai kopioi se selaimeen (voimassa 1 tunti):</p>
+        <p>Olet pyytänyt salasanan vaihtoa. Avaa alla oleva linkki tai kopioi se selaimeen. Linkki on voimassa yhden tunnin.</p>
         <p><a href="${link}">${link}</a></p>
-        <p>Jos et pyytänyt nollauksen, voit jättää tämän viestin huomiotta.</p>
+        <p>Jos et pyytänyt salasanan vaihtoa, voit jättää tämän viestin huomiotta.</p>
       `
     })
     return { lahetetty: true }

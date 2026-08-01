@@ -50,9 +50,20 @@ function deriveKurreRyhmaLyhenne(kurssi) {
   return normCode(kurssi?.nimi).replace(/\s+/g, '_').replace(/[^A-ZÅÄÖ0-9_.-]/g, '').slice(0, 30)
 }
 
+/** Uniikit opetunnukset kurssidatasta (TYPE:2). opv ei enää Opettaja-mallissa. */
+function opettajatFromKurssit(kurssit) {
+  const codes = new Set()
+  for (const kurssi of kurssit || []) {
+    for (const raw of kurssi.opettaja || []) {
+      const k = normCode(raw)
+      if (k) codes.add(k)
+    }
+  }
+  return [...codes].sort((a, b) => a.localeCompare(b, 'fi')).map((opettaja) => ({ opettaja }))
+}
+
 function mapOpettajaType2(opettaja) {
   const lyhenne = normCode(opettaja.opettaja)
-  const opv = Number.isFinite(Number(opettaja.opv)) ? Number(opettaja.opv) : ''
   const cols = [
     lyhenne, // 1 tunniste
     '', // 2 primuksen korttinumero
@@ -67,7 +78,7 @@ function mapOpettajaType2(opettaja) {
     '', // 11 kuvaus
     '', // 12 vari
     '', // 13 kokonaistyomaara (h)
-    opv, // 14 muut tehtavat (h) - paikallinen profiilivalinta
+    '', // 14 muut tehtavat (h)
   ]
   return `TYPE:2,${cols.map(csvEscape).join(',')}`
 }
@@ -135,21 +146,17 @@ function validateExportData(kurssit, opettajat) {
   const virheet = []
   const varoitukset = []
 
-  if (!Array.isArray(kurssit) || kurssit.length === 0) virheet.push('Kursseja ei löytynyt aktiiviselta lukuvuodelta.')
-  if (!Array.isArray(opettajat) || opettajat.length === 0) virheet.push('Opettajia ei löytynyt koululle.')
+  if (!Array.isArray(kurssit) || kurssit.length === 0) {
+    virheet.push('Kursseja ei löytynyt aktiiviselta lukuvuodelta.')
+  }
+  if (!Array.isArray(opettajat) || opettajat.length === 0) {
+    varoitukset.push('Kursseille ei ole merkitty opettajia (TYPE:2 tyhjä).')
+  }
 
-  const opettajaCodes = new Set((opettajat || []).map((o) => normCode(o.opettaja)).filter(Boolean))
   for (const kurssi of kurssit || []) {
     const nimi = String(kurssi.nimi || '').trim() || '(nimeton kurssi)'
     if (!Array.isArray(kurssi.opettaja) || kurssi.opettaja.length === 0) {
       varoitukset.push(`Kurssilta puuttuu opettaja: ${nimi}`)
-      continue
-    }
-    for (const raw of kurssi.opettaja) {
-      const koodi = normCode(raw)
-      if (koodi && !opettajaCodes.has(koodi)) {
-        varoitukset.push(`Kurssin ${nimi} opettaja ei loydy opettajalistasta: ${koodi}`)
-      }
     }
   }
   return { virheet, varoitukset }
@@ -172,6 +179,7 @@ function buildKurreCsv({ kurssit, opettajat, include }) {
 module.exports = {
   KURRE_EXPORT_MAPPING_VERSION,
   UNSUPPORTED_EXPORT_ITEMS,
+  opettajatFromKurssit,
   validateExportData,
   buildKurreCsv,
 }
