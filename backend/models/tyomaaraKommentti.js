@@ -32,6 +32,12 @@ const tyomaaraKommenttiSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    /** kommentti = ihmisen kirjoittama; loki = automaattinen työmäärämuutos */
+    tyyppi: {
+      type: String,
+      enum: ['kommentti', 'loki'],
+      default: 'kommentti',
+    },
   },
   {
     timestamps: true,

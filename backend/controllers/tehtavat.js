@@ -7,6 +7,11 @@ const {
   getEffectiveLukuvuosiForRequest,
   blockIfTehtavatMuokkausEiSallittu,
 } = require('../utils/effectiveLukuvuosi')
+const {
+  kirjaaTyomaaraLoki,
+  tehtavaMaaraTeksti,
+  formatLuku,
+} = require('../utils/tyomaaraLoki')
 
 const omaKouluId = '69cc1858f37f1373e6e237ba'
 
@@ -112,7 +117,14 @@ tehtavatRouter.delete('/:_id', middleware.requireKouluEiPoistettu, blockIfTehtav
       }
       return response.status(res.status).end()
     }
-    await Tehtava.findByIdAndDelete(res.tehtava._id)
+    const vanha = res.tehtava
+    await Tehtava.findByIdAndDelete(vanha._id)
+    await kirjaaTyomaaraLoki(request, {
+      opettaja: vanha.opettaja,
+      teksti: `Poistettu tehtävä: ${vanha.kuvaus} (${tehtavaMaaraTeksti(vanha)})`,
+      kouluId: vanha.kouluId,
+      lukuvuosiId: vanha.lukuvuosiId,
+    })
     response.status(204).end()
   } catch (error) {
     next(error)
@@ -146,6 +158,12 @@ tehtavatRouter.post('/', middleware.requireKouluEiPoistettu, blockIfTehtavatMuok
       lukuvuosiId: effective._id,
     })
     const savedTehtava = await tehtava.save()
+    await kirjaaTyomaaraLoki(request, {
+      opettaja: savedTehtava.opettaja,
+      teksti: `Lisätty tehtävä: ${savedTehtava.kuvaus} (${tehtavaMaaraTeksti(savedTehtava)})`,
+      kouluId: savedTehtava.kouluId,
+      lukuvuosiId: savedTehtava.lukuvuosiId,
+    })
     response.json(savedTehtava)
   } catch (error) {
     next(error)
@@ -166,6 +184,7 @@ tehtavatRouter.put('/:_id', middleware.requireKouluEiPoistettu, blockIfTehtavatM
     }
 
     const body = request.body
+    const vanha = res.tehtava
     const paivitys = {
       kuvaus: body.kuvaus,
       opettaja: body.opettaja,
@@ -175,10 +194,61 @@ tehtavatRouter.put('/:_id', middleware.requireKouluEiPoistettu, blockIfTehtavatM
     }
 
     const updatedTehtava = await Tehtava.findByIdAndUpdate(
-      res.tehtava._id,
+      vanha._id,
       paivitys,
       { new: true }
     )
+
+    const lokiOpettaja = updatedTehtava?.opettaja || vanha.opettaja
+    const kuvaus = updatedTehtava?.kuvaus || vanha.kuvaus
+    let lokiTeksti = null
+
+    if (Boolean(vanha.rahana) !== Boolean(updatedTehtava.rahana)) {
+      lokiTeksti = updatedTehtava.rahana
+        ? `Tehtävä vaihdettu EUR:ksi: ${kuvaus} (${tehtavaMaaraTeksti(updatedTehtava)})`
+        : `Tehtävä vaihdettu VVT:ksi: ${kuvaus} (${tehtavaMaaraTeksti(updatedTehtava)})`
+    } else if (updatedTehtava.rahana) {
+      const vanhaEur = Number(vanha.eur ?? 0)
+      const uusiEur = Number(updatedTehtava.eur ?? 0)
+      if (Math.abs(vanhaEur - uusiEur) >= 1e-9) {
+        lokiTeksti = `Tehtävän EUR muutettu: ${kuvaus} ${formatLuku(vanhaEur)} → ${formatLuku(uusiEur)} €`
+      }
+    } else {
+      const vanhaVvt = Number(vanha.vvt ?? 0)
+      const uusiVvt = Number(updatedTehtava.vvt ?? 0)
+      if (Math.abs(vanhaVvt - uusiVvt) >= 1e-9) {
+        lokiTeksti = `Tehtävän VVT muutettu: ${kuvaus} ${formatLuku(vanhaVvt)} → ${formatLuku(uusiVvt)} vvt`
+      }
+    }
+
+    if (
+      !lokiTeksti &&
+      String(vanha.opettaja || '').toUpperCase() !== String(updatedTehtava.opettaja || '').toUpperCase()
+    ) {
+      lokiTeksti = `Tehtävä siirretty: ${kuvaus} (${vanha.opettaja} → ${updatedTehtava.opettaja})`
+    }
+
+    if (lokiTeksti) {
+      await kirjaaTyomaaraLoki(request, {
+        opettaja: lokiOpettaja,
+        teksti: lokiTeksti,
+        kouluId: updatedTehtava.kouluId || vanha.kouluId,
+        lukuvuosiId: updatedTehtava.lukuvuosiId || vanha.lukuvuosiId,
+      })
+      if (
+        String(vanha.opettaja || '').toUpperCase() !==
+          String(updatedTehtava.opettaja || '').toUpperCase() &&
+        vanha.opettaja
+      ) {
+        await kirjaaTyomaaraLoki(request, {
+          opettaja: vanha.opettaja,
+          teksti: `Tehtävä siirretty pois: ${kuvaus} → ${updatedTehtava.opettaja}`,
+          kouluId: updatedTehtava.kouluId || vanha.kouluId,
+          lukuvuosiId: updatedTehtava.lukuvuosiId || vanha.lukuvuosiId,
+        })
+      }
+    }
+
     response.json(updatedTehtava)
   } catch (error) {
     next(error)

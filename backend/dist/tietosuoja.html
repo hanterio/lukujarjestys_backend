@@ -67,15 +67,6 @@
         color: #64748b;
         font-size: 0.95rem;
       }
-      .placeholder {
-        display: inline-block;
-        background: #eff6ff;
-        color: #1e40af;
-        border: 1px solid #bfdbfe;
-        border-radius: 8px;
-        padding: 2px 8px;
-        font-size: 0.9rem;
-      }
 
       a {
         color: var(--brand);
@@ -95,104 +86,189 @@
   <body>
     <main class="wrap">
       <article class="card">
-        <h1>Skolapp - Tietosuoja</h1>
-        <p class="meta">Päivitetty: 17.4.2026</p>
+        <h1>Skolapp – Tietosuoja</h1>
+        <p class="meta">Päivitetty: 26.10.2026</p>
 
         <p>
-          Tämä tietosuojasivu kuvaa, miten Skolappissa käsitellään henkilötietoja lukuvuoden
-          suunnittelun yhteydessä.
+          Skolapp on lukuvuoden suunnittelusovellus. Koulu käyttää sitä opettajien ryhmien,
+          kurssien, lukujärjestyksen ja työmäärän suunnitteluun. Tällä sivulla kerrotaan,
+          mitä henkilötietoja palvelussa käsitellään ja kuka niistä vastaa.
         </p>
 
-        <h2>Rekisterinpitäjä</h2>
+        <h2>Kuka vastaa tiedoista</h2>
         <p>
-          Rekisterinpitäjä: <span class="placeholder">[Lisää nimi / toiminimi myöhemmin]</span><br />
-          Y-tunnus: <span class="placeholder">[Ei vielä rekisteröity]</span><br />
-          Osoite: <span class="placeholder">[Lisää osoite myöhemmin]</span>
+          Koulun lukuvuosisuunnittelussa rekisterinpitäjä on koulu. Koulu päättää, ketkä
+          opettajat lisätään palveluun ja mitä suunnittelutietoja sinne tallennetaan.
+          Koulun yhteyshenkilö on koulun oma ylläpitäjä.
         </p>
-
-        <h2>Tietosuojasta vastaava yhteyshenkilö</h2>
         <p>
-          Yhteyshenkilö: <span class="placeholder">[Lisää nimi]</span><br />
-          Sähköposti: <a href="mailto:info@skolapp.fi">info@skolapp.fi</a>
+          Skolapp säilyttää ja käsittelee näitä tietoja koulun puolesta. Palvelua ylläpidetään
+          nimellä Skolapp. Tietosuojaa koskevat viestit:
+          <a href="mailto:info@skolapp.fi">info@skolapp.fi</a>.
+          Palvelulla ei ole tällä sivulla ilmoitettua Y-tunnusta tai postiosoitetta.
+        </p>
+        <p>
+          Kun joku jättää koekäyttäjäilmoittautumisen, rekisterinpitäjä on palvelun
+          ylläpitäjä. Ilmoitusta käytetään yhteydenottoon vastaamiseen.
         </p>
 
         <h2>Mitä tietoja käsitellään</h2>
+        <p>Käyttäjätilillä voidaan käsitellä:</p>
         <ul>
-          <li>Käyttäjätilin perustiedot (esim. nimi, tunniste, rooli)</li>
-          <li>Kurssi- ja opettajatiedot, jotka käyttäjä tallentaa järjestelmään</li>
-          <li>Tekniset loki- ja käyttöön liittyvät tiedot palvelun toiminnan varmistamiseksi</li>
+          <li>nimi</li>
+          <li>työsähköposti</li>
+          <li>opetunnus (koulun lyhyt tunnus, esimerkiksi Kurresta)</li>
+          <li>rooli: opettaja, koulun ylläpitäjä tai palvelun ylläpitäjä</li>
+          <li>salasana tiivisteenä, ei selväkielisenä</li>
+          <li>Microsoft-kirjautumisen tunniste, jos opettaja kirjautuu Microsoft-tunnuksella</li>
+          <li>koulu, johon tili kuuluu, ja tilin luontiaika</li>
+          <li>kertakäyttöinen salasanan vaihtolinkki, joka vanhenee tunnissa</li>
+        </ul>
+        <p>
+          Koulun ylläpitäjä voi syöttää opettajien työsähköpostit ja luoda tilit valmiiksi,
+          ennen kuin opettaja kirjautuu itse. Sähköpostia tarvitaan kirjautumiseen sekä
+          salasanan asetus- ja vaihtolinkin lähettämiseen.
+        </p>
+        <p>Suunnittelutietoina voidaan käsitellä:</p>
+        <ul>
+          <li>ryhmien ja kurssien nimet, oppiaine, luokka-aste ja periodien tuntimäärät</li>
+          <li>opettajan nimi tai opetunnus ryhmän, lukujärjestyksen ja työmäärän yhteydessä</li>
+          <li>ryhmän opiskelijamäärä lukuna</li>
+          <li>työtehtävien kuvaukset, tuntimäärät ja mahdolliset euromäärät</li>
+          <li>työmäärään liitetyt kommentit ja kommentin lisääjän nimi</li>
+        </ul>
+        <p>
+          Sovellus ei pidä oppilasrekisteriä. Vapaaseen tekstikenttään ei pidä kirjoittaa
+          oppilaan nimeä tai muuta oppilaan henkilötietoa.
+        </p>
+        <p>
+          Koekäyttäjäilmoituksessa kysytään nimi, koulu, rooli ja sähköposti. Puhelinnumero
+          ja viesti ovat vapaaehtoisia. Ilmoitus lähetetään sähköpostilla osoitteeseen
+          info@skolapp.fi, eikä sitä tallenneta tietokantaan. Lähettäjän IP-osoitetta
+          käytetään hetkellisesti vain lähetysrajoitukseen palvelimen muistissa.
+        </p>
+
+        <h2>Kenelle tiedot näkyvät</h2>
+        <ul>
+          <li>
+            Samaan kouluun kirjautuneet opettajat näkevät suunnittelunäkymissä kollegojen
+            nimet ja opetunnukset sekä ryhmä- ja työmäärätiedot.
+          </li>
+          <li>
+            Opettajien sähköpostilista näkyy vain koulun ylläpitäjälle Asetukset-näkymässä.
+            Tavallinen opettaja ei saa listaa näkyviin.
+          </li>
+          <li>
+            Palvelun ylläpitäjä voi teknisen ylläpidon yhteydessä nähdä saman koulun tiedot,
+            joita palvelu säilyttää.
+          </li>
+          <li>
+            Salasanan asetus- tai vaihtolinkki lähetetään vain kyseiseen sähköpostiosoitteeseen,
+            kun ylläpitäjä lähettää kutsun tai käyttäjä pyytää salasanan vaihtoa.
+          </li>
         </ul>
 
         <h2>Mihin tarkoitukseen tietoja käytetään</h2>
         <ul>
-          <li>Lukuvuoden, kurssien ja resurssien suunnitteluun</li>
-          <li>Käyttäjien tunnistamiseen ja käyttöoikeuksien hallintaan</li>
-          <li>Palvelun turvallisuuden, laadun ja jatkuvuuden varmistamiseen</li>
+          <li>lukuvuoden, ryhmien, lukujärjestyksen ja työmäärän suunnitteluun</li>
+          <li>käyttäjän tunnistamiseen ja koulun käyttöoikeuksien rajaamiseen</li>
+          <li>salasanan asettamiseen ja vaihtamiseen</li>
+          <li>palvelun toimintaan, tietoturvaan ja vikatilanteiden selvittämiseen</li>
+          <li>koekäyttäjäilmoitukseen vastaamiseen</li>
         </ul>
-
-        <h2>Käsittelyn oikeusperuste (GDPR)</h2>
-        <ul>
-          <li>Sopimus: palvelun tarjoaminen käyttäjälle</li>
-          <li>Oikeutettu etu: palvelun kehittäminen, tietoturva ja väärinkäytösten estäminen</li>
-          <li>Suostumus: niissä tilanteissa, joissa suostumusta erikseen pyydetään</li>
-        </ul>
-
-        <h2>Tietojen säilytys ja suojaus</h2>
         <p>
-          Tietoja säilytetään vain niin kauan kuin se on palvelun käytön ja ylläpidon kannalta
-          tarpeellista. Tietojen suojaamisessa käytetään asianmukaisia teknisiä ja hallinnollisia
-          suojausmenetelmiä.
+          Tietoja ei käytetä mainontaan. Palvelussa ei ole erillistä kävijäanalytiikkaa.
         </p>
 
-        <h2>Säilytysajat</h2>
+        <h2>Käsittelyn oikeusperuste</h2>
         <ul>
-          <li>Käyttäjätilin tiedot: <span class="placeholder">[määritä säilytysaika]</span></li>
-          <li>Suunnitteludata (kurssit, tehtävät): <span class="placeholder">[määritä säilytysaika]</span></li>
-          <li>Tekniset lokit: <span class="placeholder">[määritä säilytysaika]</span></li>
+          <li>
+            Koulun henkilöstön ja suunnittelutiedot: koulu käsittelee tietoja opetuksen ja
+            opettajien työn järjestämistä varten. Käsittely perustuu koulun yleistä etua
+            koskevaan tehtävään. Palvelun tuottaminen koululle perustuu lisäksi koulun ja
+            palvelun väliseen käyttöön.
+          </li>
+          <li>
+            Opettajalta ei pyydetä erillistä suostumusta työsähköpostin tallentamiseen,
+            koska koulu lisää tunnuksen työn järjestämistä varten.
+          </li>
+          <li>
+            Koekäyttäjäilmoitus: yhteydenottoon vastaaminen ja mahdollisen käytön
+            valmisteleminen.
+          </li>
+          <li>
+            Tietoturva ja väärinkäytösten estäminen: palvelun ylläpitäjän oikeutettu etu.
+          </li>
         </ul>
 
-        <h2>Alikäsittelijät ja palveluntarjoajat</h2>
-        <p>
-          Skolapp voi käyttää palveluntarjoajia, jotka käsittelevät tietoja Skolappin puolesta
-          (esim. hosting-, varmuuskopiointi- ja analytiikkapalvelut).
-        </p>
+        <h2>Säilytys</h2>
         <ul>
-          <li><span class="placeholder">[Lisää palveluntarjoajien nimet]</span></li>
+          <li>
+            Käyttäjätilit ja koulun suunnittelutiedot säilyvät niin kauan kuin koulu käyttää
+            palvelua. Koulun ylläpitäjä voi poistaa yksittäisen käyttäjätilin.
+          </li>
+          <li>
+            Kun kokeilukoulu poistetaan, siihen liitetyt kurssit, tehtävät ja lukujärjestykset
+            poistetaan.
+          </li>
+          <li>
+            Salasanan vaihtolinkki on voimassa yhden tunnin. Kirjautuminen selaimessa kestää
+            kahdeksan tuntia.
+          </li>
+          <li>
+            Palvelin voi kirjata pyyntöjä vianetsintää varten. Lokeille ei ole erillistä
+            automaattista poistoaikaa tässä palvelussa.
+          </li>
         </ul>
-
-        <h2>Tietojen siirrot EU/ETA-alueen ulkopuolelle</h2>
         <p>
-          Tietoja voidaan siirtää EU/ETA-alueen ulkopuolelle vain, jos siirrolle on lainmukainen
-          peruste ja asianmukaiset suojatoimet.
+          Tietoja suojataan käyttöoikeuksilla, salasanan tiivisteellä ja suojatulla
+          siirtoyhteydellä tuotantoympäristössä.
         </p>
-        <p><span class="placeholder">[Kuvaa käytetty siirtomekanismi tarvittaessa]</span></p>
+
+        <h2>Palveluntarjoajat</h2>
+        <p>Koulun tietoja käsitellään Skolappin puolesta näissä palveluissa:</p>
+        <ul>
+          <li>Render: sovelluksen ylläpito</li>
+          <li>MongoDB Atlas: tietokanta</li>
+          <li>Resend: salasanaviestien ja koekäyttäjäilmoitusten lähetys</li>
+          <li>Microsoft: vain silloin, kun käyttäjä kirjautuu Microsoft-tunnuksella</li>
+        </ul>
+        <p>
+          Nämä palvelut voivat käsitellä tietoja EU- tai ETA-alueen ulkopuolella sen mukaan,
+          missä palveluntarjoajan tili sijaitsee. Siirrossa noudatetaan palveluntarjoajan
+          sopimusta.
+        </p>
+
+        <h2>Evästeet ja selaimen tallennus</h2>
+        <p>
+          Palvelu ei käytä mainos- tai analytiikkaevästeitä. Kirjautuminen säilyy selaimen
+          paikallisessa tallennuksessa (localStorage), jotta istunto pysyy auki. Microsoft-kirjautumisen yhteydessä palvelin voi asettaa istuntoevästeen kirjautumisen
+          viimeistelyä varten. Selaimeen tallennetaan myös näkymän valinta ja vastaavat
+          käyttöasetukset.
+        </p>
 
         <h2>Rekisteröidyn oikeudet</h2>
+        <p>Sinulla on oikeus:</p>
         <ul>
-          <li>Oikeus saada pääsy omiin tietoihin</li>
-          <li>Oikeus tietojen oikaisuun ja poistamiseen</li>
-          <li>Oikeus käsittelyn rajoittamiseen ja vastustamiseen</li>
-          <li>Oikeus siirtää tiedot järjestelmästä toiseen soveltuvissa tilanteissa</li>
-          <li>Oikeus tehdä valitus valvontaviranomaiselle</li>
+          <li>saada tietää, mitä tietoja sinusta on tallennettu</li>
+          <li>pyytää virheellisen tiedon korjaamista</li>
+          <li>pyytää tietojen poistamista, kun poistamiselle on peruste</li>
+          <li>pyytää käsittelyn rajoittamista tai vastustaa käsittelyä</li>
+          <li>tehdä valitus tietosuojavaltuutetulle</li>
         </ul>
-
-        <h2>Evästeet ja analytiikka</h2>
         <p>
-          Skolapp voi käyttää välttämättömiä evästeitä palvelun toiminnan varmistamiseksi.
-          Mahdollisesta analytiikasta kerrotaan tarkemmin erikseen.
-        </p>
-        <p><span class="placeholder">[Lisää tarkempi evästekuvaus, jos käytössä]</span></p>
-
-        <h2>Muutokset tietosuojaselosteeseen</h2>
-        <p>
-          Tätä tietosuojaselostetta voidaan päivittää palvelun kehittyessä tai lainsäädännön
-          muuttuessa. Olennaisista muutoksista tiedotetaan palvelussa.
-        </p>
-
-        <h2>Yhteydenotot</h2>
-        <p>
-          Tietosuojaan liittyvissä kysymyksissä voit olla yhteydessä:
+          Koulun suunnittelutietoja koskevassa pyynnössä ota yhteyttä oman koulusi
+          ylläpitäjään. Palvelun ylläpitoa tai koekäyttäjäilmoitusta koskevassa pyynnössä
+          kirjoita osoitteeseen
           <a href="mailto:info@skolapp.fi">info@skolapp.fi</a>.
+          Valitusviranomainen on
+          <a href="https://tietosuoja.fi">Tietosuojavaltuutetun toimisto</a>.
+        </p>
+
+        <h2>Muutokset</h2>
+        <p>
+          Tätä selostetta päivitetään, kun palvelun tietojen käsittely muuttuu. Tämän
+          version päiväys on sivun alussa.
         </p>
 
         <p class="back"><a href="/">Takaisin Skolappiin</a></p>

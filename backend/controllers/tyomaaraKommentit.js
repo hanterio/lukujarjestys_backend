@@ -103,6 +103,7 @@ tyomaaraKommentitRouter.post('/',
         kouluId: request.kouluId,
         lukuvuosiId: effective._id,
         lisaajaNimi: request.user?.nimi || request.user?.name || request.user?.opettaja || '',
+        tyyppi: 'kommentti',
       })
       const saved = await kommentti.save()
       response.json(saved)
@@ -145,6 +146,9 @@ tyomaaraKommentitRouter.put('/:_id',
       if (res.status) {
         if (res.message) return response.status(res.status).json({ error: res.message })
         return response.status(res.status).end()
+      }
+      if (res.kommentti.tyyppi === 'loki') {
+        return response.status(403).json({ error: 'automaattista lokia ei voi muokata' })
       }
 
       const teksti = String(request.body?.teksti || '').trim()

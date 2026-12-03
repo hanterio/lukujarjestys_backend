@@ -28,6 +28,11 @@ const kurssiSchema = new mongoose.Schema({
   opettaja: [String],
   /** Osuus ryhmän vvt:stä jaetaan ryppäiden kesken (1/N), sisällä tasaisesti. Tyhjä/puuttuu = jokainen opettaja oma ryhmä. */
   opettajaRyppaat: [[String]],
+  /**
+   * Ryhmän palkki ennen perioditäyttöä / synkassa opetus[].palkin kanssa.
+   * Kun opetus on tyhjä, tämä pitää palkkisijoituksen (esim. yhdistäminen).
+   */
+  palkki: { type: String, default: null },
   opetus: [opetusSchema],
 
   lukuvuosiId: {
@@ -44,7 +49,9 @@ const kurssiSchema = new mongoose.Schema({
     ref: 'Koulu'
   },
   /** Sama tunniste usealla kurssilla: VVT lasketaan kerran ryhmästä (max vvt). Tyhjä = ei ryhmää. */
-  vvtRyhmaId: { type: String, default: null }
+  vvtRyhmaId: { type: String, default: null },
+  /** Jos true, kurssi näkyy työmäärässä mutta ei kartuta VVT-summaa. */
+  eiTyomaaraan: { type: Boolean, default: false },
 })
 
 
