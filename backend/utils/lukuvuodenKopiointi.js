@@ -122,6 +122,89 @@ const opettajatSamat = (a, b) => {
   return aa.every((v, i) => v === bb[i])
 }
 
+/** 8A, 8B → 9A, 9B kun fromVl=8, toVl=9 */
+const bumpLuokka = (luokka, fromVl, toVl) => {
+  if (!Array.isArray(luokka) || fromVl == null || toVl == null || fromVl === toVl) {
+    return Array.isArray(luokka) ? [...luokka] : []
+  }
+  const from = String(fromVl)
+  const to = String(toVl)
+  return luokka.map((raw) => {
+    const s = String(raw || '').trim()
+    if (!s) return s
+    if (s.startsWith(from)) return to + s.slice(from.length)
+    return s
+  })
+}
+
+/**
+ * Nostaa kurssinimen vuosiluokkaa (esim. HI_81.2 → HI_91.2, RUB1_81.6 → RUB1_91.6).
+ * Huomautus (8lk) → (9lk). Valinnaiset Yv… käsitellään erikseen.
+ */
+const vaihdaVuosiluokkaNimessa = (nimi, kohdeVl) => {
+  const raw = String(nimi || '').trim()
+  if (!raw || kohdeVl == null) return raw
+  const lahdeVl = puraVuosiluokkaNimesta(raw)
+  if (lahdeVl == null || lahdeVl === kohdeVl) return raw
+
+  const huomMatch = raw.match(/(\s*\([^)]*\)\s*)$/u)
+  const huom = huomMatch ? huomMatch[1] : ''
+  const { malli, erotin, juoksu } = puraRyhmaNimi(raw)
+
+  let uusiMalli = malli
+  if (onValinnainen(raw)) {
+    uusiMalli = String(malli).replace(
+      new RegExp(`^(Yv[A-Za-zÅÄÖåäö]+)(${lahdeVl})(?=[._]|$)`, 'iu'),
+      `$1${kohdeVl}`
+    )
+  } else {
+    uusiMalli = String(malli).replace(
+      new RegExp(`_(${lahdeVl})(\\d)$`, 'u'),
+      `_${kohdeVl}$2`
+    )
+  }
+
+  let out = uusiMalli
+  if (juoksu != null && !Number.isNaN(juoksu)) {
+    out += `${erotin}${juoksu}`
+  }
+  if (huom) {
+    out += huom.replace(/\(\s*\d+\s*\.?\s*lk\s*\)/i, `(${kohdeVl}lk)`)
+  }
+  return out
+}
+
+const mapLahdeKurssiDoc = (doc, kohdeKouluId, kohdeLukuvuosiId) => ({
+  nimi: doc.nimi,
+  aste: normalisoiAste(doc.aste) || doc.aste,
+  luokka: Array.isArray(doc.luokka) ? [...doc.luokka] : [],
+  vvt: doc.vvt != null ? String(doc.vvt) : '',
+  opiskelijat: doc.opiskelijat != null ? String(doc.opiskelijat) : '',
+  opettaja: normalisoiOpettajat(doc.opettaja),
+  opettajaRyppaat: Array.isArray(doc.opettajaRyppaat)
+    ? doc.opettajaRyppaat.map((r) =>
+      (Array.isArray(r) ? r : []).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
+    )
+    : [],
+  opetus: Array.isArray(doc.opetus)
+    ? doc.opetus.map((o) => ({
+      periodi: o.periodi,
+      palkki: o.palkki,
+      tunnit_viikossa: o.tunnit_viikossa,
+    }))
+    : [],
+  palkki:
+    doc.palkki != null && String(doc.palkki).trim()
+      ? String(doc.palkki).trim()
+      : null,
+  lukuvuosiId: kohdeLukuvuosiId,
+  aineId: doc.aineId?._id ?? doc.aineId ?? undefined,
+  kouluId: kohdeKouluId,
+  vvtRyhmaId: doc.vvtRyhmaId && String(doc.vvtRyhmaId).trim()
+    ? String(doc.vvtRyhmaId).trim()
+    : null,
+})
+
 const kerääOpettajatRyhmasta = (kurssit) => {
   const kaikki = []
   const ryppaatEhdokkaat = []
@@ -149,6 +232,188 @@ const kerääOpettajatRyhmasta = (kurssit) => {
   return { opettaja: kaikki, opettajaRyppaat, eriOpettajia }
 }
 
+/** Ysiluokan eri kurssikoodit samalle aineelle (esim. RUB1_91 ja RUB1_92). */
+const kerääYsiluokanKurssimallitAineelle = (docs, aineKey) => {
+  const seen = new Set()
+  const out = []
+  for (const d of docs) {
+    if (normalisoiAste(d.aste) !== 'yläkoulu') continue
+    if (puraVuosiluokka(d) !== 9) continue
+    if (aineAvain(d) !== aineKey) continue
+    const { malli, erotin } = puraRyhmaNimi(d.nimi)
+    if (seen.has(malli)) continue
+    seen.add(malli)
+    out.push({ malli, erotin })
+  }
+  return out
+}
+
+const rakennaRyhmaNimiMallista = (malli, juoksu, erotin) => {
+  if (juoksu != null && !Number.isNaN(juoksu)) {
+    return `${malli}${erotin || '.'}${juoksu}`
+  }
+  return malli
+}
+
+const yleisinOpetusPalkki = (doc) => {
+  const counts = new Map()
+  for (const o of doc?.opetus || []) {
+    const p = String(o?.palkki ?? '').trim()
+    if (!p) continue
+    const k = p.toLowerCase()
+    const cur = counts.get(k) || { n: 0, name: p }
+    cur.n += 1
+    if (p.localeCompare(cur.name, 'fi') < 0) cur.name = p
+    counts.set(k, cur)
+  }
+  if (counts.size === 0) return ''
+  const ranked = [...counts.values()].sort(
+    (a, b) => b.n - a.n || a.name.localeCompare(b.name, 'fi')
+  )
+  return ranked[0].name
+}
+
+/** doc.palkki, muuten yleisin opetuspalkki. Tyhjä = ryhmä on oma singleton. */
+const palkkiAvainRyhmasta = (doc) => {
+  const docP = String(doc?.palkki ?? '').trim()
+  if (docP) return docP
+  return yleisinOpetusPalkki(doc)
+}
+
+const kerääPalkkiMerkkijonot = (doc, into) => {
+  const p = String(doc?.palkki ?? '').trim()
+  if (p) into.add(p.toLowerCase())
+  for (const o of doc?.opetus || []) {
+    const op = String(o?.palkki ?? '').trim()
+    if (op) into.add(op.toLowerCase())
+  }
+}
+
+const asetaRyhmanPalkki = (doc, nimi) => {
+  doc.palkki = nimi
+  if (Array.isArray(doc.opetus)) {
+    for (const o of doc.opetus) o.palkki = nimi
+  }
+}
+
+/** RUB1_91.1 → kurssinumero 1. Jos koodi ei jäsenny, slot on koko malli. */
+const kurssipaikkaNimesta = (nimi) => {
+  const { malli } = puraRyhmaNimi(nimi)
+  const m = String(malli).match(/_([789])(\d)$/u)
+  if (!m) return { digit: null, slot: `malli:${malli}` }
+  return { digit: Number(m[2]), slot: `nro:${m[2]}` }
+}
+
+/** 8lk → 9lk ja _81 → _91. */
+const nostaPalkkiKahdeksasta = (palkki) => {
+  let s = String(palkki || '')
+  s = s.replace(/8(lk)/gi, (_, lk) => `9${lk}`)
+  s = s.replace(/_8(\d)/g, '_9$1')
+  return s
+}
+
+/**
+ * Sama lähdepalkki, useita ysiluokan kurssinumeroita.
+ * 8lk_RU1 + kohde 1/2 → 9lk_RU1 / 9lk_RU2, jos loppuluku on kasin kurssinumero.
+ * YHD → YHD_1 / YHD_2. 8lk_RU3 (eri nauha, kurssi yhä _81) → 9lk_RU3_1 / 9lk_RU3_2.
+ */
+const jaaPalkkiKohdekurssille = (nostettu, { d, targetDigit, montaKohdetta, slotLabel }) => {
+  if (!montaKohdetta) return nostettu
+  const m = String(nostettu).match(/^(.*?)(\d+)$/u)
+  if (m && d != null && targetDigit != null && Number(m[2]) === d) {
+    return `${m[1]}${targetDigit}`
+  }
+  const suffix = targetDigit != null ? String(targetDigit) : slotLabel
+  return `${nostettu}_${suffix}`
+}
+
+const varaaUniikkiPalkki = (base, varatutLower) => {
+  const vapaa = (nimi) => {
+    const k = String(nimi ?? '').trim().toLowerCase()
+    return Boolean(k) && !varatutLower.has(k)
+  }
+  const pohja = String(base || '').trim() || 'Y'
+  if (vapaa(pohja)) return pohja
+  for (let i = 2; i < 500; i += 1) {
+    const c = `${pohja}_${i}`
+    if (vapaa(c)) return c
+  }
+  return `${pohja}_${Date.now()}`
+}
+
+/**
+ * Kasiluokan yhteinen palkki pysyy ysiluokalla yhdessä kurssinumeron sisällä
+ * (RUB1_91.1 ja RUB1_91.2), mutta eri kurssinumero (92) saa oman palkin.
+ * Seiskan ja kasin palkkeja ei muuteta eikä niiden nimeä käytetä uudelleen.
+ * Ysiluokan ryhmä ilman kasin lähdettä säilyttää palkkinsa.
+ */
+const sovitaYsiluokanPalkit = (docs) => {
+  const blocked78 = new Set()
+  const kasiRyhmat = []
+  for (const d of docs) {
+    if (normalisoiAste(d.aste) !== 'yläkoulu') continue
+    const vl = puraVuosiluokka(d)
+    if (vl === 7 || vl === 8) kerääPalkkiMerkkijonot(d, blocked78)
+    if (vl === 8) kasiRyhmat.push(d)
+  }
+
+  const clusters = new Map()
+  kasiRyhmat.forEach((d, idx) => {
+    const avain = palkkiAvainRyhmasta(d)
+    const key = avain ? `p:${avain.toLowerCase()}` : `solo:${idx}:${d.nimi}`
+    if (!clusters.has(key)) clusters.set(key, { lahdeNimi: avain, ryhmat: [] })
+    clusters.get(key).ryhmat.push(d)
+  })
+
+  const varatut = new Set(blocked78)
+  const jarjestys = [...clusters.entries()].sort((a, b) => a[0].localeCompare(b[0], 'fi'))
+
+  for (const [, { lahdeNimi, ryhmat }] of jarjestys) {
+    if (!lahdeNimi) continue
+    const kohortit = new Set(ryhmat.map((r) => kohorttiAvain(r)))
+    const descendants = docs.filter(
+      (d) =>
+        normalisoiAste(d.aste) === 'yläkoulu' &&
+        puraVuosiluokka(d) === 9 &&
+        kohortit.has(kohorttiAvain(d))
+    )
+    if (descendants.length === 0) continue
+
+    const digits = ryhmat.map((r) => kurssipaikkaNimesta(r.nimi).digit)
+    const dKurssi = digits.length > 0
+      && digits.every((n) => n != null && n === digits[0])
+      ? digits[0]
+      : null
+
+    const bySlot = new Map()
+    for (const d of descendants) {
+      const paikka = kurssipaikkaNimesta(d.nimi)
+      if (!bySlot.has(paikka.slot)) bySlot.set(paikka.slot, { ...paikka, docs: [] })
+      bySlot.get(paikka.slot).docs.push(d)
+    }
+
+    const montaKohdetta = bySlot.size > 1
+    const nostettu = nostaPalkkiKahdeksasta(lahdeNimi)
+    const slotit = [...bySlot.values()].sort((a, b) => {
+      if (a.digit != null && b.digit != null && a.digit !== b.digit) return a.digit - b.digit
+      return String(a.slot).localeCompare(String(b.slot), 'fi')
+    })
+
+    for (const slot of slotit) {
+      const { malli } = puraRyhmaNimi(slot.docs[0]?.nimi)
+      const base = jaaPalkkiKohdekurssille(nostettu, {
+        d: dKurssi,
+        targetDigit: slot.digit,
+        montaKohdetta,
+        slotLabel: String(malli || slot.slot).replace(/\s+/g, ''),
+      })
+      const valittu = varaaUniikkiPalkki(base, varatut)
+      varatut.add(valittu.toLowerCase())
+      for (const d of slot.docs) asetaRyhmanPalkki(d, valittu)
+    }
+  }
+}
+
 /**
  * Rakentaa kopioitavat kurssidokumentit (ilman _id).
  * @returns {{ docs: object[], yhteenveto: object, varoitukset: string[], siirrot: object[] }}
@@ -167,32 +432,7 @@ const rakennaKopiointi = ({ lahdeKurssit, asteet, tila, kohdeKouluId, kohdeLukuv
     valitut.has(normalisoiAste(k.aste))
   )
 
-  const docs = suodatetut.map((doc) => ({
-    nimi: doc.nimi,
-    aste: normalisoiAste(doc.aste) || doc.aste,
-    luokka: Array.isArray(doc.luokka) ? [...doc.luokka] : [],
-    vvt: doc.vvt != null ? String(doc.vvt) : '',
-    opiskelijat: doc.opiskelijat != null ? String(doc.opiskelijat) : '',
-    opettaja: normalisoiOpettajat(doc.opettaja),
-    opettajaRyppaat: Array.isArray(doc.opettajaRyppaat)
-      ? doc.opettajaRyppaat.map((r) =>
-        (Array.isArray(r) ? r : []).map((x) => String(x).trim().toUpperCase()).filter(Boolean)
-      )
-      : [],
-    opetus: Array.isArray(doc.opetus)
-      ? doc.opetus.map((o) => ({
-        periodi: o.periodi,
-        palkki: o.palkki,
-        tunnit_viikossa: o.tunnit_viikossa,
-      }))
-      : [],
-    lukuvuosiId: kohdeLukuvuosiId,
-    aineId: doc.aineId?._id ?? doc.aineId ?? undefined,
-    kouluId: kohdeKouluId,
-    vvtRyhmaId: doc.vvtRyhmaId && String(doc.vvtRyhmaId).trim()
-      ? String(doc.vvtRyhmaId).trim()
-      : null,
-  }))
+  const docs = suodatetut.map((doc) => mapLahdeKurssiDoc(doc, kohdeKouluId, kohdeLukuvuosiId))
 
   const varoitukset = []
   const siirrot = []
@@ -212,6 +452,59 @@ const rakennaKopiointi = ({ lahdeKurssit, asteet, tila, kohdeKouluId, kohdeLukuv
       const rows = byKohorttiVl.get(`${kohortti}|${vl}`) || []
       return kerääOpettajatRyhmasta(rows)
     }
+
+    const docNimet = new Set(docs.map((d) => d.nimi))
+
+    const loydaKasiKurssiJuoksulle = (kohortti, juoksu) =>
+      docs.find(
+        (d) =>
+          normalisoiAste(d.aste) === 'yläkoulu' &&
+          puraVuosiluokka(d) === 8 &&
+          kohorttiAvain(d) === kohortti &&
+          puraRyhmaNimi(d.nimi).juoksu === juoksu
+      )
+
+    // Kasiluokan ryhmä haarautuu jokaiseen ysiluokan kurssiin (RUB1_81.6 → 91.6 ja 92.6)
+    for (const doc of [...docs]) {
+      if (normalisoiAste(doc.aste) !== 'yläkoulu') continue
+      if (puraVuosiluokka(doc) !== 8) continue
+      const { juoksu } = puraRyhmaNimi(doc.nimi)
+      const aineKey = aineAvain(doc)
+      const ysiMallit = kerääYsiluokanKurssimallitAineelle(docs, aineKey)
+      if (ysiMallit.length === 0) continue
+
+      for (const { malli, erotin } of ysiMallit) {
+        const kohdeNimi = rakennaRyhmaNimiMallista(malli, juoksu, erotin)
+        if (!kohdeNimi || docNimet.has(kohdeNimi)) continue
+        const uusi = mapLahdeKurssiDoc(
+          {
+            ...doc,
+            nimi: kohdeNimi,
+            luokka: bumpLuokka(doc.luokka, 8, 9),
+            opettaja: [],
+            opettajaRyppaat: [],
+          },
+          kohdeKouluId,
+          kohdeLukuvuosiId
+        )
+        docs.push(uusi)
+        docNimet.add(kohdeNimi)
+      }
+    }
+
+    // Ysiluokan luokat kasiluokasta (olemassa olevat väärät luokat korvataan)
+    for (const doc of docs) {
+      if (normalisoiAste(doc.aste) !== 'yläkoulu') continue
+      if (puraVuosiluokka(doc) !== 9) continue
+      const juoksu = puraRyhmaNimi(doc.nimi).juoksu
+      const kohortti = kohorttiAvain(doc)
+      const kasi = loydaKasiKurssiJuoksulle(kohortti, juoksu)
+      if (kasi) {
+        doc.luokka = bumpLuokka(kasi.luokka, 8, 9)
+      }
+    }
+
+    sovitaYsiluokanPalkit(docs)
 
     for (const doc of docs) {
       if (normalisoiAste(doc.aste) !== 'yläkoulu') continue
@@ -305,5 +598,7 @@ module.exports = {
   aineAvain,
   koodiRunko,
   kohorttiAvain,
+  bumpLuokka,
+  vaihdaVuosiluokkaNimessa,
   rakennaKopiointi,
 }
